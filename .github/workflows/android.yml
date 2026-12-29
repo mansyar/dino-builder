@@ -7,8 +7,13 @@ name: Android APK
 # Sign-in: the CLAY_CRED_B64 / CLAY_CRED_NAME credential secrets are tried first;
 # if the macOS CLI does not accept them, the job starts a Clay device sign-in,
 # posts the sign-in link as a temporary issue named ci-login-link-<run id>
-# (closed automatically when sign-in finishes, then deleted) and waits for
-# someone to open that link and sign in with the Clay account.
+# (closed automatically when sign-in finishes, then deleted) and waits.
+# Clay's device sign-in finishes by redirecting the browser to a loopback
+# address on this runner (http://127.0.0.1:<port>/auth/complete?...). That
+# address is not reachable from the person's own browser, so the waiting step
+# also watches the login issue's comments: paste the redirect URL (the address
+# the browser ended on after signing in) as a comment on that issue and the
+# step delivers it to the local Clay listener.
 # The finished APK is attached to the run as the "DinoBuilder-android-apk"
 # artifact (debug-signed, ARM64, Android 8+).
 
@@ -96,18 +101,31 @@ jobs:
           done
           echo "Sign-in link: ${url:-<none>}"
           issue=""
+          issue_num=""
           if [ -n "$url" ]; then
-            printf 'Clay sign-in link for the Android APK build (run %s).\n\nOpen this link in a browser and sign in with the Clay account:\n\n%s\n\nThis issue is closed automatically when sign-in finishes and then deleted.\n' "$GITHUB_RUN_ID" "$url" > "$RUNNER_TEMP/issue.md"
+            printf 'Clay sign-in link for the Android APK build (run %s).\n\n1. Open this link in a browser and sign in with the Clay account:\n\n%s\n\n2. The browser then tries to open a `http://127.0.0.1:...` address that only works on the build machine and shows an error page. Copy that address from the address bar and paste it here as a comment on this issue.\n\nThis issue is closed automatically when sign-in finishes and then deleted.\n' "$GITHUB_RUN_ID" "$url" > "$RUNNER_TEMP/issue.md"
             issue="$(gh issue create --repo "$GITHUB_REPOSITORY" --title "ci-login-link-$GITHUB_RUN_ID" --body-file "$RUNNER_TEMP/issue.md" || true)"
-            echo "Login link issue: $issue"
+            issue_num="$(printf '%s' "$issue" | grep -o '[0-9][0-9]*$' || true)"
+            echo "Login link issue: $issue (#$issue_num)"
           fi
           ok=0
-          for i in $(seq 1 150); do
+          delivered=0
+          for i in $(seq 1 160); do
             if clay whoami > /dev/null 2>&1; then ok=1; break; fi
+            if [ "$delivered" = "0" ] && [ -n "$issue_num" ]; then
+              cb="$(gh api "repos/$GITHUB_REPOSITORY/issues/$issue_num/comments" --jq '.[].body' 2>/dev/null | grep -o 'http://127\.0\.0\.1:[0-9][0-9]*/auth/[^[:space:]]*' | head -n 1 || true)"
+              if [ -n "$cb" ]; then
+                echo "Delivering the pasted callback to the local Clay login listener."
+                curl -sS -m 10 -o /dev/null -w "callback HTTP %{http_code}\n" "$cb" || true
+                delivered=1
+                sleep 3
+                if clay whoami > /dev/null 2>&1; then ok=1; break; fi
+              fi
+            fi
             if ! kill -0 "$(cat "$RUNNER_TEMP/login.pid")" 2>/dev/null; then
               echo "clay login exited before sign-in finished:"; tail -n 5 "$log" || true; break
             fi
-            sleep 8
+            sleep 6
           done
           if [ -n "$issue" ]; then
             gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Sign-in finished." > /dev/null 2>&1 || true
