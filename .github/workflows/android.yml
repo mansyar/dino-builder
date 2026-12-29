@@ -1,0 +1,110 @@
+name: Android APK
+
+# Builds a debug-signed ARM64 Android APK for Dino Builder on a GitHub-hosted
+# Apple Silicon (M1) macOS runner. Public repositories get these runners free.
+#
+# The Clay macOS CLI is downloaded with the repository secret CLAY_TOKEN, and
+# Clay is signed in with the CLAY_CRED_B64 / CLAY_CRED_NAME credential secrets.
+# The finished APK is attached to the run as the "DinoBuilder-android-apk"
+# artifact (Android 8+, ARM64, landscape).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Build APK (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CLAY_VERSION: "0.5.10"
+    steps:
+      - name: Check out the game
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Clay (macOS arm64)
+        env:
+          CLAY_TOKEN: ${{ secrets.CLAY_TOKEN }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/clay"
+          mkdir -p "$dir"
+          curl -fsSL -H "Authorization: Bearer $CLAY_TOKEN" \
+            -o "$dir/clay-macos-arm64.zip" \
+            "https://api.clayengine.com/v1/engine/assets/v${CLAY_VERSION}/clay-macos-arm64.zip"
+          unzip -q -o "$dir/clay-macos-arm64.zip" -d "$dir"
+          chmod +x "$dir/Clay Engine.app/Contents/MacOS/clay" "$dir/Clay Engine.app/Contents/MacOS/clay-player"
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/clay" --version
+
+      - name: Sign in to Clay
+        env:
+          CLAY_CRED_NAME: ${{ secrets.CLAY_CRED_NAME }}
+          CLAY_CRED_B64: ${{ secrets.CLAY_CRED_B64 }}
+        run: |
+          set -uo pipefail
+          home="$RUNNER_TEMP/clay-launcher"
+          mkdir -p "$home/credentials"
+          printf '%s' "$CLAY_CRED_B64" | base64 --decode > "$home/credentials/$CLAY_CRED_NAME"
+          chmod 600 "$home/credentials/$CLAY_CRED_NAME"
+          echo "CLAY_LAUNCHER_HOME=$home" >> "$GITHUB_ENV"
+          if [ -z "${CLAY_CRED_B64:-}" ] || [ -z "${CLAY_CRED_NAME:-}" ]; then
+            echo "::error::Missing CLAY_CRED_B64 / CLAY_CRED_NAME repository secrets."
+            exit 1
+          fi
+          if clay whoami; then
+            echo "Signed in with the stored Clay account."
+            exit 0
+          fi
+          echo "Stored credential was not accepted; starting device sign-in."
+          echo "Open the link printed below in a browser to approve this build."
+          ( clay login --no-browser > "$RUNNER_TEMP/clay-login.log" 2>&1 & )
+          for i in $(seq 1 180); do
+            if clay whoami > /dev/null 2>&1; then echo "Signed in."; exit 0; fi
+            tail -n 3 "$RUNNER_TEMP/clay-login.log" 2>/dev/null || true
+            sleep 5
+          done
+          echo "::error::Sign-in timed out."; cat "$RUNNER_TEMP/clay-login.log" 2>/dev/null || true; exit 1
+
+      - name: Install Android SDK packages
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+          echo "Android SDK: $sdk"
+          sdkmanager="$(ls "$sdk"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1 || true)"
+          if [ -z "$sdkmanager" ]; then
+            echo "::error::sdkmanager not found under $sdk/cmdline-tools"; exit 1
+          fi
+          yes | "$sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$sdkmanager" --install "platforms;android-36" "build-tools;36.0.0"
+          ls "$sdk/platforms" "$sdk/build-tools"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+
+      - name: Build Android APK
+        run: |
+          set -euo pipefail
+          clay check
+          clay build --target android
+          ls -la dist/android
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DinoBuilder-android-apk
+          path: dist/android/*.apk
+          if-no-files-found: error
+          retention-days: 30

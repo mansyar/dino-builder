@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="192" viewBox="0 0 512 192">
+  <defs>
+    <linearGradient id="padGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffe6a3"/>
+      <stop offset="100%" stop-color="#f2c96b"/>
+    </linearGradient>
+    <pattern id="grip" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1.8" fill="#d49e35" opacity="0.28"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="192" rx="90" ry="90" fill="url(#padGrad)"/>
+  <rect width="512" height="192" rx="90" ry="90" fill="url(#grip)"/>
+  <rect x="14" y="14" width="484" height="164" rx="78" ry="78" fill="none" stroke="#fff6d6" stroke-width="5" stroke-dasharray="16 10" opacity="0.85"/>
+  <!-- Subtle recessed silhouette for the toy screwdriver -->
+  <g transform="translate(262, 96) rotate(-14)" opacity="0.26" fill="#9c6f18">
+    <rect x="-152" y="-11" width="118" height="22" rx="8"/>
+    <rect x="-42" y="-18" width="22" height="36" rx="6"/>
+    <rect x="-24" y="-34" width="142" height="68" rx="30"/>
+  </g>
+</svg>

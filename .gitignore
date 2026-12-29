@@ -1,0 +1,13 @@
+# Clay Engine build output and local runtime state
+/.clay/
+/dist/
+
+# Test runs, captures and demo recordings
+/.agents/test/
+/demo.mp4
+
+# Dependencies and OS / editor junk
+node_modules/
+.DS_Store
+Thumbs.db
+*.log

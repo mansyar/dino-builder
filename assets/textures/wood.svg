@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="woodBase" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c99568"/>
+      <stop offset="50%" stop-color="#bf8a5e"/>
+      <stop offset="100%" stop-color="#c89467"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#woodBase)"/>
+  <!-- Plank seams -->
+  <g stroke="#9b6a42" stroke-width="2" opacity="0.28">
+    <line x1="0" y1="128" x2="512" y2="128"/>
+    <line x1="0" y1="256" x2="512" y2="256"/>
+    <line x1="0" y1="384" x2="512" y2="384"/>
+  </g>
+  <g stroke="#dfba92" stroke-width="1.5" opacity="0.22">
+    <line x1="0" y1="130" x2="512" y2="130"/>
+    <line x1="0" y1="258" x2="512" y2="258"/>
+    <line x1="0" y1="386" x2="512" y2="386"/>
+  </g>
+  <!-- Flowing organic oak grain lines -->
+  <g fill="none" stroke="#a67249" stroke-linecap="round">
+    <path d="M0,18 Q120,8 260,22 T512,18" stroke-width="3" opacity="0.16"/>
+    <path d="M0,42 Q140,56 300,36 T512,42" stroke-width="2" opacity="0.18"/>
+    <path d="M0,68 Q160,54 340,78 T512,68" stroke-width="4" opacity="0.13"/>
+    <path d="M0,98 Q180,112 360,92 T512,98" stroke-width="2.5" opacity="0.16"/>
+    <path d="M0,152 Q150,136 280,158 T512,152" stroke-width="3" opacity="0.17"/>
+    <path d="M0,182 Q130,198 310,174 T512,182" stroke-width="4.5" opacity="0.12"/>
+    <path d="M0,214 Q190,200 370,226 T512,214" stroke-width="2" opacity="0.18"/>
+    <path d="M0,240 Q140,248 290,236 T512,240" stroke-width="2.5" opacity="0.14"/>
+    <path d="M0,278 Q120,264 260,286 T512,278" stroke-width="3" opacity="0.15"/>
+    <path d="M0,312 Q170,328 330,302 T512,312" stroke-width="4" opacity="0.13"/>
+    <path d="M0,342 Q110,328 290,352 T512,342" stroke-width="2" opacity="0.17"/>
+    <path d="M0,368 Q160,376 340,362 T512,368" stroke-width="3" opacity="0.14"/>
+    <path d="M0,408 Q130,394 310,418 T512,408" stroke-width="3.5" opacity="0.15"/>
+    <path d="M0,442 Q160,456 350,432 T512,442" stroke-width="2.2" opacity="0.18"/>
+    <path d="M0,474 Q140,460 280,486 T512,474" stroke-width="4" opacity="0.12"/>
+    <path d="M0,498 Q180,506 360,494 T512,498" stroke-width="2" opacity="0.16"/>
+  </g>
+  <!-- Warm highlight streaks -->
+  <g fill="none" stroke="#e8c8a2" stroke-linecap="round">
+    <path d="M0,30 Q140,42 320,24 T512,30" stroke-width="2.5" opacity="0.16"/>
+    <path d="M0,166 Q160,154 310,170 T512,166" stroke-width="3" opacity="0.14"/>
+    <path d="M0,295 Q150,310 300,290 T512,295" stroke-width="2.5" opacity="0.15"/>
+    <path d="M0,426 Q170,414 330,432 T512,426" stroke-width="3" opacity="0.15"/>
+  </g>
+  <!-- Subtle knots -->
+  <g fill="none" stroke="#9e6d45" opacity="0.16">
+    <ellipse cx="364" cy="196" rx="22" ry="9" stroke-width="2"/>
+    <ellipse cx="364" cy="196" rx="11" ry="4.5" stroke-width="2"/>
+    <ellipse cx="142" cy="452" rx="18" ry="7" stroke-width="2"/>
+    <ellipse cx="142" cy="452" rx="8" ry="3.5" stroke-width="1.5"/>
+  </g>
+</svg>

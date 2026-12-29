@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Cozy sunlit nursery wallpaper: soft sky-cream stripes + tiny stars and clouds -->
+  <rect width="512" height="512" fill="#d3e6ef"/>
+  <g fill="#ebf4f8" opacity="0.82">
+    <rect x="0" y="0" width="64" height="512"/>
+    <rect x="128" y="0" width="64" height="512"/>
+    <rect x="256" y="0" width="64" height="512"/>
+    <rect x="384" y="0" width="64" height="512"/>
+  </g>
+  <g fill="#d5e8f0" opacity="0.5">
+    <rect x="64" y="0" width="4" height="512"/>
+    <rect x="192" y="0" width="4" height="512"/>
+    <rect x="320" y="0" width="4" height="512"/>
+    <rect x="448" y="0" width="4" height="512"/>
+  </g>
+  <!-- Scattered soft polka stars and warm dots -->
+  <g fill="#ffd875" opacity="0.55">
+    <polygon points="96,68 100,79 112,80 103,87 106,99 96,92 86,99 89,87 80,80 92,79"/>
+    <polygon points="352,208 356,219 368,220 359,227 362,239 352,232 342,239 345,227 336,220 348,219"/>
+    <polygon points="224,398 228,408 238,409 230,415 233,425 224,419 215,425 218,415 210,409 220,408"/>
+  </g>
+  <g fill="#9ad1e6" opacity="0.45">
+    <circle cx="224" cy="148" r="6"/>
+    <circle cx="480" cy="340" r="6"/>
+    <circle cx="96" cy="316" r="5"/>
+    <circle cx="352" cy="452" r="5"/>
+    <circle cx="480" cy="96" r="4"/>
+  </g>
+  <g fill="#f5b3c4" opacity="0.4">
+    <circle cx="96" cy="196" r="4.5"/>
+    <circle cx="352" cy="92" r="4.5"/>
+    <circle cx="224" cy="272" r="4"/>
+    <circle cx="480" cy="436" r="4"/>
+  </g>
+</svg>

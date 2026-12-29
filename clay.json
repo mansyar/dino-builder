@@ -1,0 +1,20 @@
+{
+  "bake": [
+    "models/dino.ts",
+    "models/trex.ts",
+    "models/brachio.ts",
+    "models/steg.ts",
+    "models/pterodactyl.ts",
+    "models/sarcosuchus.ts",
+    "models/megalodon.ts",
+    "models/anky.ts",
+    "models/para.ts",
+    "models/nature.ts",
+    "models/stage.ts"
+  ],
+  "entry": "main.ts",
+  "gameId": "dino-builder-db97d3edd2fe",
+  "version": "1.1.0",
+  "title": "Dino Builder",
+  "bundleId": "com.mansyar.dinobuilder"
+}
