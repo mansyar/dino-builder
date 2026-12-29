@@ -71,6 +71,11 @@ jobs:
             echo "::error::Missing CLAY_CRED_B64 / CLAY_CRED_NAME repository secrets."
             exit 1
           fi
+          # Credential files are named <sha256(service URL)>.json — make sure the ".json" suffix is there.
+          case "$CLAY_CRED_NAME" in
+            *.json) ;;
+            *) CLAY_CRED_NAME="$CLAY_CRED_NAME.json" ;;
+          esac
           cred="$RUNNER_TEMP/clay-cred.json"
           printf '%s' "$CLAY_CRED_B64" | base64 --decode > "$cred"
           chmod 600 "$cred"
