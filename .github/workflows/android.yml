@@ -3,16 +3,21 @@ name: Android APK
 # Builds a debug-signed ARM64 Android APK for Dino Builder on a GitHub-hosted
 # Apple Silicon (M1) macOS runner. Public repositories get these runners free.
 #
-# The Clay macOS CLI is downloaded with the repository secret CLAY_TOKEN, and
-# Clay is signed in with the CLAY_CRED_B64 / CLAY_CRED_NAME credential secrets.
+# The Clay macOS CLI is downloaded with the repository secret CLAY_TOKEN.
+# Sign-in: the CLAY_CRED_B64 / CLAY_CRED_NAME credential secrets are tried first;
+# if the macOS CLI does not accept them, the job starts a Clay device sign-in,
+# posts the sign-in link as a temporary issue named ci-login-link-<run id>
+# (closed automatically when sign-in finishes, then deleted) and waits for
+# someone to open that link and sign in with the Clay account.
 # The finished APK is attached to the run as the "DinoBuilder-android-apk"
-# artifact (Android 8+, ARM64, landscape).
+# artifact (debug-signed, ARM64, Android 8+).
 
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: android-apk
@@ -54,6 +59,7 @@ jobs:
         env:
           CLAY_CRED_NAME: ${{ secrets.CLAY_CRED_NAME }}
           CLAY_CRED_B64: ${{ secrets.CLAY_CRED_B64 }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
           if [ -z "${CLAY_CRED_B64:-}" ] || [ -z "${CLAY_CRED_NAME:-}" ]; then
@@ -64,31 +70,55 @@ jobs:
           printf '%s' "$CLAY_CRED_B64" | base64 --decode > "$cred"
           chmod 600 "$cred"
           seed() { mkdir -p "$1" && cp "$cred" "$1/$CLAY_CRED_NAME" && chmod 600 "$1/$CLAY_CRED_NAME"; }
-          # The same credentials-folder layout Clay Launcher uses on the desktop, placed in
-          # every location the macOS CLI may look in (CLAY_LAUNCHER_HOME is Clay's own override).
+          # Credentials-folder layouts the desktop launcher uses, in every spot the CLI may read.
           seed "$RUNNER_TEMP/clay-launcher/credentials"
           seed "$HOME/Library/Application Support/Clay Launcher/credentials"
           seed "$HOME/Library/Application Support/clay-launcher/credentials"
           seed "$HOME/Library/Application Support/clay/credentials"
           seed "$HOME/Library/Application Support/Clay/credentials"
-          seed "$HOME/.config/clay/credentials"
-          seed "$HOME/.local/share/clay/credentials"
-          if clay whoami; then
-            echo "CLAY_LAUNCHER_HOME=$RUNNER_TEMP/clay-launcher" >> "$GITHUB_ENV"
+          if clay whoami 2>/dev/null; then
             echo "Signed in with the stored Clay account."
             exit 0
           fi
-          if CLAY_LAUNCHER_HOME="$RUNNER_TEMP/clay-launcher" clay whoami; then
+          if CLAY_LAUNCHER_HOME="$RUNNER_TEMP/clay-launcher" clay whoami 2>/dev/null; then
             echo "CLAY_LAUNCHER_HOME=$RUNNER_TEMP/clay-launcher" >> "$GITHUB_ENV"
             echo "Signed in with the stored Clay account (launcher home override)."
             exit 0
           fi
-          echo "--- Application Support folders ---"
-          ls -la "$HOME/Library/Application Support" 2>/dev/null | head -n 40
-          echo "--- clay login help ---"
-          clay login --help || true
-          echo "::error::Stored Clay credential was not accepted on macOS."
-          exit 1
+          echo "The stored credential is not read by the macOS CLI; starting a device sign-in."
+          log="$RUNNER_TEMP/clay-login.log"
+          ( clay login --no-browser > "$log" 2>&1 & echo $! > "$RUNNER_TEMP/login.pid" )
+          url=""
+          for i in $(seq 1 30); do
+            url="$(grep -o 'https://auth\.clayengine\.com[^[:space:]]*' "$log" | head -n 1 || true)"
+            if [ -n "$url" ]; then break; fi
+            sleep 1
+          done
+          echo "Sign-in link: ${url:-<none>}"
+          issue=""
+          if [ -n "$url" ]; then
+            printf 'Clay sign-in link for the Android APK build (run %s).\n\nOpen this link in a browser and sign in with the Clay account:\n\n%s\n\nThis issue is closed automatically when sign-in finishes and then deleted.\n' "$GITHUB_RUN_ID" "$url" > "$RUNNER_TEMP/issue.md"
+            issue="$(gh issue create --repo "$GITHUB_REPOSITORY" --title "ci-login-link-$GITHUB_RUN_ID" --body-file "$RUNNER_TEMP/issue.md" || true)"
+            echo "Login link issue: $issue"
+          fi
+          ok=0
+          for i in $(seq 1 150); do
+            if clay whoami > /dev/null 2>&1; then ok=1; break; fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/login.pid")" 2>/dev/null; then
+              echo "clay login exited before sign-in finished:"; tail -n 5 "$log" || true; break
+            fi
+            sleep 8
+          done
+          if [ -n "$issue" ]; then
+            gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Sign-in finished." > /dev/null 2>&1 || true
+          fi
+          if [ "$ok" != "1" ]; then
+            echo "::error::Clay sign-in was not completed."; tail -n 5 "$log" || true; exit 1
+          fi
+          echo "Signed in."
+          clay whoami
+          echo "--- files in the launcher folders after sign-in ---"
+          find "$HOME/Library/Application Support/Clay Launcher" "$RUNNER_TEMP/clay-launcher" -maxdepth 4 -type f -exec ls -la {} \; 2>/dev/null | head -n 12
 
       - name: Install Android SDK packages
         run: |
