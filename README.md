@@ -69,4 +69,7 @@ clay bake models/dino.ts       # re-bake one model after editing it
   build-tools 36.0.0, runs `clay build --target android` and uploads `DinoBuilder-android-apk`
   (`Dino Builder.apk`, debug-signed, ARM64, Android 8+).
   Run it from **Actions → Android APK → Run workflow**, or: `gh workflow run android.yml`.
-  Repository secrets needed: `CLAY_TOKEN`, `CLAY_CRED_B64`, `CLAY_CRED_NAME`.
+  Repository secrets needed: `CLAY_TOKEN`, `CLAY_CRED_B64`, `CLAY_CRED_NAME`. If the macOS Clay CLI does not accept the
+  stored credential, the job starts a Clay device sign-in and posts the sign-in link as a temporary issue named
+  `ci-login-link-<run id>`: open the link in a browser, sign in with the Clay account, and the build continues on its own
+  (the issue is closed and then deleted).
