@@ -64,10 +64,11 @@ clay bake models/dino.ts       # re-bake one model after editing it
 
 - **Windows / macOS / Linux desktop:** `clay build` → `dist/<title>/`.
 - **Android APK:** Clay only packages mobile apps from its macOS (Apple Silicon) installation. The
-  [`Android APK`](.github/workflows/android.yml) GitHub Actions workflow does it on a free public-repo
-  `macos-15` runner: it downloads the macOS Clay CLI, signs in, installs Android SDK platform 36 and
-  build-tools 36.0.0, runs `clay build --target android` and uploads `DinoBuilder-android-apk`
-  (`Dino Builder.apk`, debug-signed, ARM64, Android 8+).
+  [`Android APK`](.github/workflows/android.yml) GitHub Actions workflow does it on free public-repo
+  Apple Silicon runners (`macos-15` and `macos-26` in parallel, because queued macOS runners are
+  sometimes dropped when capacity is tight): it downloads the macOS Clay CLI, signs in, installs
+  Android SDK platform 36 and build-tools 36.0.0, runs `clay build --target android` and uploads
+  `DinoBuilder-android-apk-<runner>` (`Dino Builder.apk`, debug-signed, ARM64, Android 8+).
   Run it from **Actions → Android APK → Run workflow**, or: `gh workflow run android.yml`.
   Repository secrets needed: `CLAY_TOKEN`, `CLAY_CRED_B64`, `CLAY_CRED_NAME`. If the macOS Clay CLI does not accept the
   stored credential, the job starts a Clay device sign-in and posts the sign-in link as a temporary issue named

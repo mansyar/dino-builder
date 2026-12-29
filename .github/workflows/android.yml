@@ -30,8 +30,15 @@ concurrency:
 
 jobs:
   apk:
-    name: Build APK (macOS arm64)
-    runs-on: macos-15
+    name: Build APK (${{ matrix.os }})
+    # GitHub-hosted Apple Silicon runners are in high demand and a queued job
+    # is dropped when no runner frees up within ~15 minutes, so try two arm64
+    # runner labels at once; whichever gets a runner first produces the APK.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
       CLAY_VERSION: "0.5.10"
@@ -168,7 +175,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DinoBuilder-android-apk
+          name: DinoBuilder-android-apk-${{ matrix.os }}
           path: dist/android/*.apk
           if-no-files-found: error
           retention-days: 30
