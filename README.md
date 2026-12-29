@@ -70,6 +70,10 @@ clay bake models/dino.ts       # re-bake one model after editing it
   Android SDK platform 36 and build-tools 36.0.0, runs `clay build --target android` and uploads
   `DinoBuilder-android-apk-<runner>` (`Dino Builder.apk`, debug-signed, ARM64, Android 8+).
   Run it from **Actions → Android APK → Run workflow**, or: `gh workflow run android.yml`.
+  With the game built on a Windows PC without action access: `gh run download -R mansyar/dino-builder -n DinoBuilder-android-apk-macos-26`
+  (or download the artifact zip from the run page), unzip it and copy `Dino Builder.apk` to the phone
+  (USB / Google Drive), allow "Install unknown apps" for the file manager, tap the APK, hold the phone in landscape.
+  The APK is debug-signed for sideloading, targets Android 8+ (minSdk 26) and is ARM64 only.
   Repository secrets needed: `CLAY_TOKEN`, `CLAY_CRED_B64`, `CLAY_CRED_NAME`. If the macOS Clay CLI does not accept the
   stored credential, the job starts a Clay device sign-in and posts the sign-in link as a temporary issue named
   `ci-login-link-<run id>`: open the link in a browser, sign in with the Clay account, and the build continues on its own
