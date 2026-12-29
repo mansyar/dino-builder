@@ -56,28 +56,39 @@ jobs:
           CLAY_CRED_B64: ${{ secrets.CLAY_CRED_B64 }}
         run: |
           set -uo pipefail
-          home="$RUNNER_TEMP/clay-launcher"
-          mkdir -p "$home/credentials"
-          printf '%s' "$CLAY_CRED_B64" | base64 --decode > "$home/credentials/$CLAY_CRED_NAME"
-          chmod 600 "$home/credentials/$CLAY_CRED_NAME"
-          echo "CLAY_LAUNCHER_HOME=$home" >> "$GITHUB_ENV"
           if [ -z "${CLAY_CRED_B64:-}" ] || [ -z "${CLAY_CRED_NAME:-}" ]; then
             echo "::error::Missing CLAY_CRED_B64 / CLAY_CRED_NAME repository secrets."
             exit 1
           fi
+          cred="$RUNNER_TEMP/clay-cred.json"
+          printf '%s' "$CLAY_CRED_B64" | base64 --decode > "$cred"
+          chmod 600 "$cred"
+          seed() { mkdir -p "$1" && cp "$cred" "$1/$CLAY_CRED_NAME" && chmod 600 "$1/$CLAY_CRED_NAME"; }
+          # The same credentials-folder layout Clay Launcher uses on the desktop, placed in
+          # every location the macOS CLI may look in (CLAY_LAUNCHER_HOME is Clay's own override).
+          seed "$RUNNER_TEMP/clay-launcher/credentials"
+          seed "$HOME/Library/Application Support/Clay Launcher/credentials"
+          seed "$HOME/Library/Application Support/clay-launcher/credentials"
+          seed "$HOME/Library/Application Support/clay/credentials"
+          seed "$HOME/Library/Application Support/Clay/credentials"
+          seed "$HOME/.config/clay/credentials"
+          seed "$HOME/.local/share/clay/credentials"
           if clay whoami; then
+            echo "CLAY_LAUNCHER_HOME=$RUNNER_TEMP/clay-launcher" >> "$GITHUB_ENV"
             echo "Signed in with the stored Clay account."
             exit 0
           fi
-          echo "Stored credential was not accepted; starting device sign-in."
-          echo "Open the link printed below in a browser to approve this build."
-          ( clay login --no-browser > "$RUNNER_TEMP/clay-login.log" 2>&1 & )
-          for i in $(seq 1 180); do
-            if clay whoami > /dev/null 2>&1; then echo "Signed in."; exit 0; fi
-            tail -n 3 "$RUNNER_TEMP/clay-login.log" 2>/dev/null || true
-            sleep 5
-          done
-          echo "::error::Sign-in timed out."; cat "$RUNNER_TEMP/clay-login.log" 2>/dev/null || true; exit 1
+          if CLAY_LAUNCHER_HOME="$RUNNER_TEMP/clay-launcher" clay whoami; then
+            echo "CLAY_LAUNCHER_HOME=$RUNNER_TEMP/clay-launcher" >> "$GITHUB_ENV"
+            echo "Signed in with the stored Clay account (launcher home override)."
+            exit 0
+          fi
+          echo "--- Application Support folders ---"
+          ls -la "$HOME/Library/Application Support" 2>/dev/null | head -n 40
+          echo "--- clay login help ---"
+          clay login --help || true
+          echo "::error::Stored Clay credential was not accepted on macOS."
+          exit 1
 
       - name: Install Android SDK packages
         run: |
