@@ -4,6 +4,7 @@ import { Group, Mesh, Object3D } from "three";
 import { DINOS } from "../game/config";
 import type { DinoId } from "../game/config";
 import { loadedDino, loadedNature } from "../game/models";
+import { qualityTier } from "../game/perf";
 import { creatureCall, habSfx } from "./habAudio";
 import {
     BRACHIO_HOME_X,
@@ -177,15 +178,20 @@ class Creature {
         const proto = loadedDino(cfg.id);
         const model = proto !== undefined ? proto.scene.clone(true) : new Group();
         model.scale.set(cfg.scale, cfg.scale, cfg.scale);
+        const allowShadows = qualityTier() > 0;
         model.traverse((o: Object3D) => {
             if (o instanceof Mesh) {
-                o.castShadow = true;
-                o.receiveShadow = true;
+                o.castShadow = allowShadows;
+                o.receiveShadow = allowShadows;
             }
         });
         const drv = model.getObjectByName("Screwdriver");
         if (drv !== undefined) {
             drv.visible = false;
+        }
+        const wr = model.getObjectByName("Wrench");
+        if (wr !== undefined) {
+            wr.visible = false;
         }
         this.holder.add(model);
         this.rig = need(model, "DinoRig");
@@ -392,6 +398,7 @@ const pendingSpawns: { cfg: SpeciesCfg; found: boolean }[] = [];
 export function clearCreatures(): void {
     for (const c of creatures) {
         habRoot.remove(c.holder);
+        c.holder.destroy();
     }
     creatures.length = 0;
     pendingSpawns.length = 0;

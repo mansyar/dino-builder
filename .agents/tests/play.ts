@@ -47,7 +47,10 @@ export default async function render(page: Page): Promise<void> {
     debugSetBuilt(["trex", "trike"]);
     await page.step(40);
     await page.locator(".btn-habitat").click({ steps: 10 });
-    await page.step(70);
+    for (let i = 0; i < 200 && debugState().mode !== "habitat"; i++) {
+        await page.step(4);
+    }
+    await page.step(12);
     expect(debugState().mode).toBe("habitat");
 
     // HUD pills at spawn: 0 found of 2, 0 stars of 12, no action buttons yet.
@@ -186,7 +189,10 @@ export default async function render(page: Page): Promise<void> {
     await page.step(30);
 
     await page.locator(".btn-habitat").click({ steps: 10 });
-    await page.step(70);
+    for (let i = 0; i < 200 && debugState().mode !== "habitat"; i++) {
+        await page.step(4);
+    }
+    await page.step(12);
     expect(debugState().mode).toBe("habitat");
     expect(playDebug(false).stars).toBe(2);
     expect(playDebug(false).snacks).toBe(1);

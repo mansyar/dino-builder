@@ -49,6 +49,7 @@ import {
     applyHabitatLook,
     habRoot,
     habSky,
+    setWaterUnderwater,
     setWorldParticles,
     spawnRipple,
     updateWorld,
@@ -56,7 +57,7 @@ import {
 import { DINOS } from "../game/config";
 import type { DinoId } from "../game/config";
 import { camera as roomCamera, setPlayroomVisible } from "../game/stage";
-import { qualityTier } from "../game/perf";
+import { lowTier, qualityTier } from "../game/perf";
 import {
     flashCamera,
     habHold,
@@ -84,11 +85,17 @@ const PAD_LOOK_YAW = 2.3;
 const PAD_LOOK_PITCH = 1.5;
 const PAD_PITCH_MAX = 0.55;
 
-const habCam = new PerspectiveCamera(FOV, window.innerWidth / window.innerHeight, 0.1, 420);
+const habCam = new PerspectiveCamera(FOV, window.innerWidth / window.innerHeight, 0.1, lowTier() ? 155 : 260);
 habCam.rotation.order = "YXZ";
 
-const skyFog = new Fog(0xd0e9f7, 92, 290);
+const skyFog = new Fog(0xd0e9f7, lowTier() ? 62 : 92, lowTier() ? 148 : 250);
 const waterFog = new Fog(0x1680a0, 2.5, 36);
+let lastUnderwater = false;
+
+/** Exposes the habitat camera so loading code can pre-compile shaders before revealing the world. */
+export function habitatCamera(): PerspectiveCamera {
+    return habCam;
+}
 
 // ---- runtime state -----------------------------------------------------------------------
 let active = false;
@@ -223,9 +230,12 @@ export function enterHabitat(built: DinoId[]): boolean {
     playEnter();
     resetPlayer(SPAWN_X, SPAWN_Z, SPAWN_YAW);
     applyHabitatLook();
+    lastUnderwater = underwater;
+    setWaterUnderwater(underwater);
     scene.background = habSky;
-    scene.fog = skyFog;
+    scene.fog = underwater ? waterFog : skyFog;
     scene.environmentIntensity = 0.16;
+    habCam.far = lowTier() ? 155 : 260;
     habCam.aspect = window.innerWidth / window.innerHeight;
     habCam.updateProjectionMatrix();
     renderer.camera = habCam;
@@ -256,9 +266,10 @@ export function exitHabitat(): void {
     scene.fog = new Fog(0xe4f0f5, 19, 44);
     scene.environmentIntensity = 0.04;
     renderer.toneMappingExposure = 0.88;
-    renderer.bloom.enabled = qualityTier() > 0;
+    const tier = qualityTier();
+    renderer.bloom.enabled = tier > 0;
     renderer.bloom.threshold = 1.18;
-    renderer.bloom.strength = 0.18;
+    renderer.bloom.strength = tier >= 2 ? 0.18 : 0.1;
     renderer.bloom.radius = 0.28;
     renderer.camera = roomCamera;
     setPlayroomVisible(true);
@@ -406,6 +417,7 @@ export function habUpdate(dt: number): void {
     let turn = 0;
     if (holdLeft) turn += 1;
     if (holdRight) turn -= 1;
+    turn -= habHold.stickX;
     turn += padTurn;
     yaw += turn * TURN * dt;
 
@@ -413,6 +425,7 @@ export function habUpdate(dt: number): void {
     let fwd = 0;
     if (holdWalk) fwd += 1;
     if (holdBack) fwd -= 1;
+    fwd += habHold.stickY;
     fwd += padFwd;
     if (fwd > 1) fwd = 1;
     if (fwd < -1) fwd = -1;
@@ -488,8 +501,12 @@ export function habUpdate(dt: number): void {
         underwater = false;
         habSfx("splash", 0.22, 1.25, px, WATER_Y, pz);
     }
-    scene.fog = underwater ? waterFog : skyFog;
-    habAmbience(underwater, true);
+    if (underwater !== lastUnderwater) {
+        lastUnderwater = underwater;
+        scene.fog = underwater ? waterFog : skyFog;
+        setWaterUnderwater(underwater);
+        habAmbience(underwater, true);
+    }
 
     // Gentle head bob & auto-level so the horizon stays comfy.
     const moving = fwd !== 0;

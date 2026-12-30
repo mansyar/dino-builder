@@ -2,10 +2,12 @@
 // sunny morning sky + cascaded sun rig, storybook nature/landmark clones from assets/models/nature.glb,
 // fluttering meadow butterflies, swaying underwater kelp, water ripple rings, and GPU ambient particles.
 import {
+    BackSide,
     Color,
     DirectionalLight,
     DoubleSide,
     Float32BufferAttribute,
+    FrontSide,
     Group,
     HemisphereLight,
     Mesh,
@@ -47,8 +49,9 @@ import {
     groundH,
     waterDepthAt,
 } from "./ground";
+import { setAudioPaused } from "../boot-audio";
 import { loadNatureAsync } from "../game/models";
-import { onTierChange, qualityTier } from "../game/perf";
+import { lowTier, onTierChange, qualityTier } from "../game/perf";
 import terrainVert from "./terrain.vert.glsl";
 import terrainFrag from "./terrain.frag.glsl";
 import waterVert from "./water.vert.glsl";
@@ -77,19 +80,27 @@ export const habSky = new Sky({
 });
 
 // ---- lights ------------------------------------------------------------------------------
-const hemi = new HemisphereLight(0xc2e2ff, 0x5c8c3e, 0.52);
+const hemi = new HemisphereLight(0xc2e2ff, 0x5c8c3e, 0.56);
 habRoot.add(hemi);
 
-const highEnd = qualityTier() >= 2;
+const startTier = qualityTier();
 export const habSun = new DirectionalLight(0xfff1d2, 2.45);
-habSun.castShadow = true;
-habSun.shadow.mapSize.set(highEnd ? 2048 : 1024, highEnd ? 2048 : 1024);
+habSun.castShadow = startTier > 0;
+habSun.shadow.mapSize.set(startTier >= 2 ? 2048 : 1024, startTier >= 2 ? 2048 : 1024);
 habSun.shadow.camera.near = 1;
 habSun.shadow.camera.far = 68;
 habSun.shadow.bias = -0.0005;
 habSun.shadow.normalBias = 0.04;
 habSun.shadow.radius = 2.4;
-habSun.shadow.cascades = { count: highEnd ? 2 : 1, splitMode: "practical", practicalLambda: 0.58, lightMargin: 12, fade: true };
+if (startTier > 0) {
+    habSun.shadow.cascades = {
+        count: startTier >= 2 ? 2 : 1,
+        splitMode: "practical",
+        practicalLambda: 0.58,
+        lightMargin: 12,
+        fade: true,
+    };
+}
 habSun.position.copy(SUN_DIR).multiplyScalar(70);
 habRoot.add(habSun);
 habRoot.add(habSun.target);
@@ -97,6 +108,7 @@ habRoot.add(habSun.target);
 // Cool sky rim bounce from the opposite side so shaded tree & dino sides stay colourful.
 const bounce = new DirectionalLight(0xaad2ff, 0.24);
 bounce.position.set(0.5, 0.38, -0.7).multiplyScalar(40);
+bounce.visible = startTier > 0;
 habRoot.add(bounce);
 
 // ---- procedural lit + shadow-receiving terrain -------------------------------------------
@@ -110,23 +122,65 @@ const terrainUniforms = {
     uSunDir: { value: SUN_DIR.clone() },
 };
 
-function buildTerrain(): Mesh {
+const VERT_SLICE = 512;
+
+async function buildTerrainAsync(): Promise<Mesh> {
     const size = 200;
-    const segs = 128;
-    const geo = new PlaneGeometry(size, size, segs, segs);
-    geo.rotateX(-Math.PI / 2);
-    const pos = geo.getAttribute("position");
-    if (pos !== undefined) {
-        for (let i = 0; i < pos.count; i++) {
-            const x = pos.getX(i);
-            const z = pos.getZ(i);
-            pos.setY(i, groundH(x, z));
+    const segs = lowTier() ? 64 : 96;
+    const row = segs + 1;
+    const count = row * row;
+    const half = size * 0.5;
+    const step = size / segs;
+
+    const positions = new Float32Array(count * 3);
+    const normals = new Float32Array(count * 3);
+    const heights = new Float32Array(count);
+
+    // Fill height grid in small chunks so Android's interpreter stays well inside the 2s budget.
+    for (let i = 0; i < count; i++) {
+        const ix = i % row;
+        const iz = Math.floor(i / row);
+        const x = -half + ix * step;
+        const z = -half + iz * step;
+        const h = groundH(x, z);
+        heights[i] = h;
+        positions[i * 3] = x;
+        positions[i * 3 + 1] = h;
+        positions[i * 3 + 2] = z;
+        if (i % VERT_SLICE === VERT_SLICE - 1) {
+            await task.wait();
         }
-        pos.needsUpdate = true;
     }
-    geo.computeVertexNormals();
+
+    // Analytic central finite-difference normals directly from heights (10-20x faster than computeVertexNormals).
+    const twoStep = step * 2;
+    for (let i = 0; i < count; i++) {
+        const ix = i % row;
+        const iz = Math.floor(i / row);
+        const iL = iz * row + (ix > 0 ? ix - 1 : ix);
+        const iR = iz * row + (ix < segs ? ix + 1 : ix);
+        const iD = (iz > 0 ? iz - 1 : iz) * row + ix;
+        const iU = (iz < segs ? iz + 1 : iz) * row + ix;
+        const dxScale = ix === 0 || ix === segs ? step : twoStep;
+        const dzScale = iz === 0 || iz === segs ? step : twoStep;
+        const nx = (heights[iL] ?? 0) - (heights[iR] ?? 0);
+        const nz = (heights[iD] ?? 0) - (heights[iU] ?? 0);
+        const ny = (dxScale + dzScale) * 0.5;
+        const inv = 1 / Math.max(0.0001, Math.sqrt(nx * nx + ny * ny + nz * nz));
+        normals[i * 3] = nx * inv;
+        normals[i * 3 + 1] = ny * inv;
+        normals[i * 3 + 2] = nz * inv;
+        if (i % VERT_SLICE === VERT_SLICE - 1) {
+            await task.wait();
+        }
+    }
+
+    const geo = new PlaneGeometry(1, 1, segs, segs);
+    geo.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geo.setAttribute("normal", new Float32BufferAttribute(normals, 3));
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
+
     const mat = new ShaderMaterial({
         uniforms: terrainUniforms,
         vertexShader: terrainVert,
@@ -152,28 +206,65 @@ const waterUniforms = {
     uSunColor: { value: new Color(0xfff4cc) },
 };
 
-function buildWater(): Mesh {
-    const geo = new PlaneGeometry(180, 180, 96, 96);
-    geo.rotateX(-Math.PI / 2);
-    geo.translate(0, WATER_Y, 0);
-    const pos = geo.getAttribute("position");
-    const depths = new Float32Array(pos !== undefined ? pos.count : 0);
-    if (pos !== undefined) {
-        for (let i = 0; i < pos.count; i++) {
-            const d = waterDepthAt(pos.getX(i), pos.getZ(i));
-            depths[i] = d > 0 ? d : 0;
+let waterMat: ShaderMaterial<typeof waterUniforms> | undefined = undefined;
+
+/** Flips water culling to match camera side (enables backface culling above water). */
+export function setWaterUnderwater(under: boolean): void {
+    if (waterMat === undefined) {
+        return;
+    }
+    const want = under ? BackSide : FrontSide;
+    if (waterMat.side !== want) {
+        waterMat.side = want;
+    }
+}
+
+async function buildWaterAsync(): Promise<Mesh> {
+    // Scoped tightly to the lake bowl (+margin) instead of a huge 180x180 world plane.
+    const width = LAKE_RX * 2 + 18;
+    const height = LAKE_RZ * 2 + 18;
+    const segs = lowTier() ? 36 : 48;
+    const row = segs + 1;
+    const count = row * row;
+    const halfW = width * 0.5;
+    const halfH = height * 0.5;
+    const stepX = width / segs;
+    const stepZ = height / segs;
+
+    const positions = new Float32Array(count * 3);
+    const depths = new Float32Array(count);
+
+    for (let i = 0; i < count; i++) {
+        const ix = i % row;
+        const iz = Math.floor(i / row);
+        const x = LAKE_X - halfW + ix * stepX;
+        const z = LAKE_Z - halfH + iz * stepZ;
+        positions[i * 3] = x;
+        positions[i * 3 + 1] = WATER_Y;
+        positions[i * 3 + 2] = z;
+        const d = waterDepthAt(x, z);
+        depths[i] = d > 0 ? d : 0;
+        if (i % VERT_SLICE === VERT_SLICE - 1) {
+            await task.wait();
         }
     }
+
+    const geo = new PlaneGeometry(1, 1, segs, segs);
+    geo.setAttribute("position", new Float32BufferAttribute(positions, 3));
     geo.setAttribute("aDepth", new Float32BufferAttribute(depths, 1));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+
     const mat = new ShaderMaterial({
         uniforms: waterUniforms,
         vertexShader: waterVert,
         fragmentShader: waterFrag,
         transparent: true,
         depthWrite: false,
-        side: DoubleSide,
+        side: FrontSide,
         fog: true,
     });
+    waterMat = mat;
     const mesh = new Mesh(geo, mat);
     mesh.name = "HabWater";
     mesh.renderOrder = 2;
@@ -216,14 +307,22 @@ function kindCastsShadow(kind: string): boolean {
     );
 }
 
-async function buildPropsAsync(protoRoot: Object3D): Promise<void> {
+type ProgressFn = (label: string, progress: number) => void;
+
+const cloudMatMain = new MeshBasicMaterial({ color: 0xffffff });
+const cloudMatShade = new MeshBasicMaterial({ color: 0xe6f2fa });
+
+async function buildPropsAsync(protoRoot: Object3D, onProgress?: ProgressFn): Promise<void> {
     const protoCache = new Map<string, Object3D>();
+    const total = PROPS.length;
+    const allowShadows = qualityTier() > 0;
     let placed = 0;
     for (const spot of PROPS) {
         let proto = protoCache.get(spot.kind);
         if (proto === undefined) {
             proto = protoRoot.getObjectByName(spot.kind);
             if (proto === undefined) {
+                placed++;
                 continue;
             }
             protoCache.set(spot.kind, proto);
@@ -238,11 +337,16 @@ async function buildPropsAsync(protoRoot: Object3D): Promise<void> {
         } else if (spot.kind === "Dock") {
             inst.position.y = gy;
         }
-        const casts = kindCastsShadow(spot.kind);
+        const casts = allowShadows && kindCastsShadow(spot.kind);
+        let cloudSub = 0;
         inst.traverse((o: Object3D) => {
             if (o instanceof Mesh) {
                 o.castShadow = casts;
-                o.receiveShadow = spot.kind !== "Cloud";
+                o.receiveShadow = allowShadows && spot.kind !== "Cloud";
+                if (spot.kind === "Cloud") {
+                    o.material = cloudSub === 0 ? cloudMatMain : cloudMatShade;
+                    cloudSub++;
+                }
             }
         });
         habRoot.add(inst);
@@ -252,7 +356,10 @@ async function buildPropsAsync(protoRoot: Object3D): Promise<void> {
             kelps.push({ obj: inst, baseRy: spot.ry, phase: spot.x * 0.7 + spot.z * 0.5 });
         }
         placed++;
-        if (placed % 24 === 0) {
+        if (placed % 8 === 0) {
+            if (onProgress !== undefined) {
+                onProgress("Planting trees & flowers...", 0.34 + 0.56 * (placed / Math.max(1, total)));
+            }
             await task.wait();
         }
     }
@@ -277,7 +384,7 @@ async function buildPropsAsync(protoRoot: Object3D): Promise<void> {
                 speed: 0.65 + (i % 4) * 0.16,
                 flap: 11.5 + (i % 3) * 1.8,
             });
-            if (i % 4 === 3) {
+            if (i % 3 === 2) {
                 await task.wait();
             }
         }
@@ -328,15 +435,16 @@ function applyParticleTexture(tex: Texture): void {
     }
 }
 
-/** Enables/disables ambient habitat particle emitters on enter/exit. */
+/** Enables/disables ambient habitat particle emitters on enter/exit (skipped on Tier 0). */
 export function setWorldParticles(on: boolean): void {
-    pollen.enabled = on;
-    if (!on) {
+    const active = on && qualityTier() > 0;
+    pollen.enabled = active;
+    if (!active) {
         pollen.clear();
     }
     for (const em of reefBubbles) {
-        em.enabled = on;
-        if (!on) {
+        em.enabled = active;
+        if (!active) {
             em.clear();
         }
     }
@@ -344,8 +452,8 @@ export function setWorldParticles(on: boolean): void {
 
 // ---- Pooled expanding water ripple rings -------------------------------------------------
 type Ripple = { mesh: Mesh; mat: MeshBasicMaterial; life: number; max: number; maxScale: number };
-const RIPPLE_N = 16;
-const rippleGeo = new RingGeometry(0.28, 0.36, 28);
+const RIPPLE_N = 12;
+const rippleGeo = new RingGeometry(0.28, 0.36, 20);
 rippleGeo.rotateX(-Math.PI / 2);
 const ripples: Ripple[] = [];
 let rippleCursor = 0;
@@ -381,33 +489,57 @@ export function spawnRipple(x: number, z: number, maxScale: number = 2.8): void 
 
 let worldBuilt = false;
 let worldBuilding = false;
+let terrainAdded = false;
+let waterAdded = false;
 
 /** True once the habitat terrain, water and props are all in the scene. */
 export function isWorldBuilt(): boolean {
     return worldBuilt;
 }
 
+/** True while habitat scenery is actively being constructed across frames. */
+export function isWorldBuilding(): boolean {
+    return worldBuilding;
+}
+
 /**
- * Builds the habitat scenery a few pieces per frame, so opening the habitat never blocks a phone frame
- * and the top-level setup stays inside Clay's two-second script budget.
+ * Builds the habitat scenery a few pieces per frame, strictly paused from audio synthesis, so
+ * opening the habitat stays well inside Clay's two-second script budget on phones.
  */
-export async function buildWorldScenery(): Promise<void> {
+export async function buildWorldScenery(onProgress?: ProgressFn): Promise<void> {
     if (worldBuilt || worldBuilding) {
         return;
     }
     worldBuilding = true;
-    await task.wait();
-    // Background loads: synchronous assets.* at setup cost phones the whole two-second startup budget.
-    const natureModel = await loadNatureAsync();
-    const soft = await assets.loadTextureAsync("assets/textures/particle_soft.svg");
-    applyParticleTexture(soft);
-    await task.wait();
-    habRoot.add(buildTerrain());
-    await task.wait();
-    habRoot.add(buildWater());
-    await task.wait();
-    await buildPropsAsync(natureModel.scene);
-    worldBuilt = true;
+    setAudioPaused(true);
+    try {
+        await task.wait();
+        if (onProgress !== undefined) onProgress("Loading forest & lake...", 0.08);
+        const natureModel = await loadNatureAsync();
+        await task.wait();
+        const soft = await assets.loadTextureAsync("assets/textures/particle_soft.svg");
+        applyParticleTexture(soft);
+        await task.wait();
+
+        if (!terrainAdded) {
+            if (onProgress !== undefined) onProgress("Shaping the hills...", 0.18);
+            habRoot.add(await buildTerrainAsync());
+            terrainAdded = true;
+            await task.wait();
+        }
+        if (!waterAdded) {
+            if (onProgress !== undefined) onProgress("Filling the lake...", 0.28);
+            habRoot.add(await buildWaterAsync());
+            waterAdded = true;
+            await task.wait();
+        }
+        await buildPropsAsync(natureModel.scene, onProgress);
+        if (onProgress !== undefined) onProgress("Waking up Dino Valley...", 0.94);
+        worldBuilt = true;
+    } finally {
+        worldBuilding = false;
+        setAudioPaused(false);
+    }
 }
 
 // ---- queries for the player & creatures --------------------------------------------------
@@ -455,7 +587,9 @@ export function updateWorld(dt: number, camX: number, camZ: number): void {
     waterUniforms.uTime.value = clock;
 
     // Keep sunlit meadow pollen centred softly around the exploring player
-    pollen.position.set(camX, Math.max(groundH(camX, camZ), WATER_Y) + 3.2, camZ);
+    if (pollen.enabled) {
+        pollen.position.set(camX, Math.max(groundH(camX, camZ), WATER_Y) + 3.2, camZ);
+    }
 
     for (const c of clouds) {
         c.obj.position.x += c.drift * dt;
@@ -464,12 +598,17 @@ export function updateWorld(dt: number, camX: number, camZ: number): void {
         }
     }
 
-    for (const k of kelps) {
-        k.obj.rotation.set(
-            Math.sin(clock * 1.15 + k.phase) * 0.09,
-            k.baseRy,
-            Math.cos(clock * 0.9 + k.phase * 1.3) * 0.09,
-        );
+    // Only animate kelp when near the lake.
+    const ldx = camX - LAKE_X;
+    const ldz = camZ - LAKE_Z;
+    if (ldx * ldx + ldz * ldz < 36 * 36) {
+        for (const k of kelps) {
+            k.obj.rotation.set(
+                Math.sin(clock * 1.15 + k.phase) * 0.09,
+                k.baseRy,
+                Math.cos(clock * 0.9 + k.phase * 1.3) * 0.09,
+            );
+        }
     }
 
     for (const b of butterflies) {
@@ -503,11 +642,21 @@ export function updateWorld(dt: number, camX: number, camZ: number): void {
 /** Applies the crisp, sunny outdoor look (called on habitat enter; playroom values are restored on exit). */
 export function applyHabitatLook(): void {
     const tier = qualityTier();
+    habSun.castShadow = tier > 0;
+    bounce.visible = tier > 0;
+    hemi.intensity = tier === 0 ? 0.92 : 0.56;
+    hemi.groundColor.set(tier === 0 ? 0xb4cfa8 : 0x5c8c3e);
+    if (tier === 0) {
+        habSun.shadow.cascades = undefined;
+    }
     renderer.toneMappingExposure = 0.92;
     renderer.bloom.enabled = tier > 0;
     renderer.bloom.threshold = 1.28;
     renderer.bloom.strength = tier >= 2 ? 0.08 : 0.05;
     renderer.bloom.radius = 0.32;
+    if (habRoot.visible) {
+        setWorldParticles(true);
+    }
 }
 onTierChange(() => {
     if (habRoot.visible) {

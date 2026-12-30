@@ -1,6 +1,6 @@
 // Dino Builder gameplay: drag parts to the waiting body, hold screws to tighten,
 // celebrate, collect the sticker, then unscrew and take it apart again.
-import { scene, storage, task } from "clay";
+import { renderer, scene, storage, task } from "clay";
 import { Box3, Color, DoubleSide, Euler, Mesh, MeshBasicMaterial, Object3D, Quaternion, Raycaster, ShaderMaterial, TorusGeometry, Vector2, Vector3 } from "three";
 import {
     DINOS,
@@ -26,25 +26,30 @@ import {
     setCameraPose,
     upgradeToyMaterials,
 } from "./stage";
+import { setAudioPaused, startGameAudio, startHabAudio } from "../boot-audio";
 import { loadDinoAsync } from "./models";
-import { lowTier } from "./perf";
+import { lowTier, qualityTier } from "./perf";
 import ghostVert from "./ghost.vert.glsl";
 import ghostFrag from "./ghost.frag.glsl";
-import { capturePhoto, enterHabitat, exitHabitat, habFeed, habThrow, habUpdate } from "../habitat/habitat";
+import { capturePhoto, enterHabitat, exitHabitat, habFeed, habThrow, habUpdate, habitatCamera } from "../habitat/habitat";
 import { petCreature } from "../habitat/creatures";
 import { getHabSave } from "../habitat/habSave";
 import { buildWorldScenery, isWorldBuilt } from "../habitat/world";
 import {
+    hideLoading,
     hideRing,
     setAlbum,
     setDinoMarks,
     setDinoName,
     setHabitatReady,
+    setLoading,
+    setLowTierUi,
     setMode as uiSetMode,
     setPips,
     setRoar,
     setSticker,
     setStickerPop,
+    showLoading,
     showRing,
     uiActions,
 } from "../ui/ui";
@@ -190,6 +195,10 @@ let burstA = false;
 let burstB = false;
 let burstC = false;
 let burstD = false;
+let awardNextFrame = false;
+let reachDirty = true;
+let lastHoverGhost: PartRT | undefined = undefined;
+let ghostsDirty = true;
 let dragged: PartRT | undefined = undefined;
 let hoverPart: PartRT | undefined = undefined;
 let activeScrew: ScrewRT | undefined = undefined;
@@ -327,11 +336,12 @@ function refreshAlbum(): void {
 }
 
 function openAlbum(): void {
-    if (!bootReady || mode !== "pick") {
+    if (!bootReady || (mode !== "pick" && mode !== "built")) {
         return;
     }
     albumIndex = active;
     mode = "album";
+    renderer.sceneEnabled = false;
     uiSetMode("album");
     refreshAlbum();
     sfx("click", 0.7, 1.1);
@@ -341,6 +351,7 @@ function closeAlbum(): void {
     if (mode !== "album") {
         return;
     }
+    renderer.sceneEnabled = true;
     enterPick();
     sfx("click", 0.75, 1.3);
 }
@@ -361,10 +372,11 @@ function buildRuntime(def: DinoDef, roots: Object3D, takeTools: boolean): DinoRT
         // Clearcoat plastic is the expensive material; phones keep the plain baked plastic.
         upgradeToyMaterials(roots);
     }
+    const allowShadows = qualityTier() > 0;
     roots.traverse((o: Object3D) => {
         if (o instanceof Mesh) {
-            o.castShadow = true;
-            o.receiveShadow = true;
+            o.castShadow = allowShadows;
+            o.receiveShadow = allowShadows;
         }
     });
     const bigRig = need(roots, "DinoRig");
@@ -376,7 +388,7 @@ function buildRuntime(def: DinoDef, roots: Object3D, takeTools: boolean): DinoRT
         for (const toolNode of [driver, wrench]) {
             toolNode.traverse((o: Object3D) => {
                 if (o instanceof Mesh) {
-                    o.castShadow = true;
+                    o.castShadow = allowShadows;
                 }
             });
             // Tools live in world space, so they stay on the pad while the dino turns.
@@ -384,7 +396,9 @@ function buildRuntime(def: DinoDef, roots: Object3D, takeTools: boolean): DinoRT
         }
     } else {
         bigRig.remove(driverNode);
+        driverNode.destroy();
         bigRig.remove(wrenchNode);
+        wrenchNode.destroy();
     }
 
     const rt: DinoRT = {
@@ -497,30 +511,49 @@ function applyRuntime(index: number): void {
 }
 
 async function bootRuntimes(): Promise<void> {
+    setLowTierUi(lowTier());
+    renderer.sceneEnabled = false;
+    setAudioPaused(true);
+    showLoading("Dino Builder", "Setting up the playroom...", 0.05);
     await task.wait();
-    // Models are requested one at a time after setup (assets.load*Async): a phone cannot decode every
-    // baked GLB inside the two-second setup budget, so the playroom loads across the first frames.
-    await loadStageAsync();
-    for (let i = 0; i < DINOS.length; i++) {
-        const def = DINOS[i];
-        if (def === undefined) {
-            continue;
+    try {
+        // Models load sequentially after setup (assets.load*Async), strictly separated from audio
+        // synthesis so the phone stays well inside Clay's two-second script budget.
+        await loadStageAsync();
+        setLoading("Waking up the dinos... 0 / " + DINOS.length, 0.14);
+        for (let i = 0; i < DINOS.length; i++) {
+            const def = DINOS[i];
+            if (def === undefined) {
+                continue;
+            }
+            const model = await loadDinoAsync(def.id);
+            await task.wait();
+            // The playroom works on a copy, so loaded asset scenes stay pristine for habitat creatures.
+            const roots = model.scene.clone(true);
+            scene.add(roots);
+            roots.visible = false;
+            runtimes.push(buildRuntime(def, roots, i === 0));
+            if (i === 0) {
+                applyRuntime(0);
+                progress = loadProgress();
+                enterPick();
+            }
+            setLoading("Waking up the dinos... " + (i + 1) + " / " + DINOS.length, 0.14 + 0.72 * ((i + 1) / DINOS.length));
+            await task.wait();
         }
-        const model = await loadDinoAsync(def.id);
+        setLoading("Getting the playroom ready...", 0.92);
         await task.wait();
-        // The playroom works on a copy, so the loaded asset scenes stay pristine for the habitat creatures.
-        const roots = model.scene.clone(true);
-        scene.add(roots);
-        roots.visible = false;
-        runtimes.push(buildRuntime(def, roots, i === 0));
-        if (i === 0) {
-            applyRuntime(0);
-            progress = loadProgress();
-            enterPick();
-        }
+        await renderer.compileAsync(scene, camera);
         await task.wait();
+    } catch (error) {
+        console.log("bootRuntimes error:", error instanceof Error ? error.message : String(error));
+    } finally {
+        setAudioPaused(false);
+        renderer.sceneEnabled = true;
+        hideLoading();
     }
     bootReady = true;
+    startGameAudio();
     if (pendingStep !== 0) {
         const step = pendingStep;
         pendingStep = 0;
@@ -533,9 +566,8 @@ async function bootRuntimes(): Promise<void> {
             startBuild();
         }
     }
-    if (habitatPending && (mode === "pick" || mode === "built") && !isWorldBuilt()) {
-        // Explore was tapped while the models were still loading: grow the habitat now.
-        buildWorldScenery();
+    if (habitatPending && (mode === "pick" || mode === "built")) {
+        startExploreLoading();
     }
 }
 
@@ -648,6 +680,8 @@ function enterPick(): void {
         s.spin = 0;
         s.state = "tight";
         s.halo.visible = false;
+        s.node.position.copy(s.seatPos);
+        s.node.quaternion.copy(s.seatQuat);
     }
     rig.position.set(0, 0, 0);
     rig.rotation.set(0, 0, 0);
@@ -703,6 +737,9 @@ function startBuild(): void {
     setCameraPose(BUILD_POSE);
     parkDriver(true);
     refreshPips();
+    reachDirty = true;
+    ghostsDirty = true;
+    lastHoverGhost = undefined;
     sfx("pop", 0.5, 1.5);
 }
 
@@ -725,6 +762,8 @@ function startTakeApart(): void {
         s.spin = 0;
         s.state = "tight";
         s.halo.visible = s.key !== "Body";
+        s.node.position.copy(s.seatPos);
+        s.node.quaternion.copy(s.seatQuat);
         setHaloTheme(s, true);
     }
     dragged = undefined;
@@ -739,6 +778,7 @@ function startTakeApart(): void {
     setCameraPose(BUILD_CLOSE_POSE);
     parkDriver(true);
     refreshPips();
+    reachDirty = true;
     sfx("pop", 0.5, 1.2);
 }
 
@@ -785,6 +825,7 @@ function beginCelebrate(): void {
     burstB = false;
     burstC = false;
     burstD = false;
+    awardNextFrame = false;
     dragged = undefined;
     hoverPart = undefined;
     activeScrew = undefined;
@@ -803,6 +844,8 @@ function beginCelebrate(): void {
         s.spin = 0;
         s.state = "tight";
         s.halo.visible = false;
+        s.node.position.copy(s.seatPos);
+        s.node.quaternion.copy(s.seatQuat);
     }
     driver.visible = false;
     wrench.visible = false;
@@ -921,6 +964,7 @@ function finishDrag(): void {
         p.state = "snap";
         p.dur = TIMING.snap;
         p.ghost.visible = false;
+        ghostsDirty = true;
         // Where the slot is in the world right now (the dino may be facing either way).
         rig.updateMatrixWorld(true);
         p.snapPos.copy(p.slotPos);
@@ -956,18 +1000,23 @@ function land(p: PartRT): void {
         s.spin = 0;
         setHaloTheme(s, false);
         s.halo.visible = true;
+        reachDirty = true;
+        ghostsDirty = true;
         refreshPips();
     } else if (p.state === "return") {
         p.node.position.copy(p.homePos);
         p.node.quaternion.copy(p.homeQuat);
         p.node.scale.set(1, 1, 1);
         p.state = "tray";
+        ghostsDirty = true;
         sfx("thud", 0.4, 1.25);
     } else if (p.state === "pop") {
         p.node.position.copy(p.homePos);
         p.node.quaternion.copy(p.homeQuat);
         p.node.scale.set(1, 1, 1);
         p.state = "tray";
+        reachDirty = true;
+        ghostsDirty = true;
         sfx("thud", 0.45, 1.05);
         if (mode === "takeapart") {
             let allHome = true;
@@ -1085,6 +1134,7 @@ function completeTighten(s: ScrewRT): void {
     tmpV2.copy(s.axis).applyQuaternion(qWorld).normalize();
     ringPulse(tmpV, tmpV2, 0xffe066, 2.35);
     parkDriver(true);
+    reachDirty = true;
     refreshPips();
     checkComplete();
 }
@@ -1098,6 +1148,7 @@ function completeLoosen(s: ScrewRT): void {
     hideRing();
     sfx("pop", 0.9);
     parkDriver(true);
+    reachDirty = true;
     if (s.part !== "Body") {
         const part = partOf(s.part);
         if (part.state === "placed") {
@@ -1237,6 +1288,7 @@ function updateYaw(dt: number): void {
             yaw = spinTo >= Math.PI * 1.999 ? 0 : spinTo;
             spinning = false;
             spinWait = 0;
+            reachDirty = true;
             sfx("thud", 0.35, 1.6);
         }
     }
@@ -1245,6 +1297,9 @@ function updateYaw(dt: number): void {
     // later in the same frame.
     rig.updateMatrixWorld(true);
 }
+
+let cachedCanReach = true;
+let reachTimer = 0;
 
 /** Turns the dino once every screw on the current side is done and some are left on the far side. */
 function updateSpinTrigger(dt: number, want: ScrewState, includeBody: boolean, ready: boolean): void {
@@ -1256,21 +1311,27 @@ function updateSpinTrigger(dt: number, want: ScrewState, includeBody: boolean, r
         spinWait = 0;
         return;
     }
-    let any = false;
-    let reachable = false;
-    for (const s of screws) {
-        if (s.state !== want) {
-            continue;
+    reachTimer -= dt;
+    if (reachDirty || reachTimer <= 0) {
+        reachDirty = false;
+        reachTimer = 0.28;
+        let any = false;
+        let reachable = false;
+        for (const s of screws) {
+            if (s.state !== want) {
+                continue;
+            }
+            if (!includeBody && s.key === "Body") {
+                continue;
+            }
+            any = true;
+            if (screwReachable(s)) {
+                reachable = true;
+            }
         }
-        if (!includeBody && s.key === "Body") {
-            continue;
-        }
-        any = true;
-        if (screwReachable(s)) {
-            reachable = true;
-        }
+        cachedCanReach = reachable || !any;
     }
-    if (reachable || !any) {
+    if (cachedCanReach) {
         spinWait = 0;
         return;
     }
@@ -1282,6 +1343,11 @@ function updateSpinTrigger(dt: number, want: ScrewState, includeBody: boolean, r
 
 // ---------- per-mode input ----------
 function updateGhosts(): void {
+    if (!ghostsDirty && hoverPart === lastHoverGhost) {
+        return;
+    }
+    ghostsDirty = false;
+    lastHoverGhost = hoverPart;
     for (const p of parts) {
         p.ghost.visible = p.state === "tray" || p.state === "drag" || p.state === "return";
         const isHover = hoverPart === p;
@@ -1404,11 +1470,16 @@ function updateCelebrate(dt: number): void {
         tmpV.set(0.85, 0.95, 0.3);
         confettiBurst(tmpV, 22, 0.95);
     }
+    if (awardNextFrame) {
+        awardNextFrame = false;
+        awardSticker();
+    }
     if (!popDone && t >= 2.3) {
         popDone = true;
         setStickerPop(true);
         sfx("star", 0.9);
-        awardSticker();
+        // Defer storage.set + DOM badge refresh by 1 frame so it never collides with confettiBurst(36).
+        awardNextFrame = true;
         tmpV.set(0.0, 1.25, 0.15);
         confettiBurst(tmpV, 36, 1.15);
     }
@@ -1609,27 +1680,22 @@ export function update(dt: number): void {
     updateGame(dt);
 }
 function updateGame(dt: number): void {
-    if (!bootReady) {
+    if (!bootReady || habitatLoading) {
         return;
     }
-    if (habitatPending) {
-        if (isWorldBuilt()) {
-            habitatPending = false;
-            if (mode === "pick" || mode === "built") {
-                openHabitat();
-            }
-        } else if (mode !== "pick" && mode !== "built") {
-            habitatPending = false;
-        }
+    if (mode === "album") {
+        return;
     }
     if (mode === "habitat") {
         habUpdate(dt);
         return;
     }
     clock += dt;
-    updateYaw(dt);
-    updateParts(dt);
-    updateScrews();
+    if (mode === "build" || mode === "takeapart") {
+        updateYaw(dt);
+        updateParts(dt);
+        updateScrews();
+    }
     if (mode === "build") {
         updateBuild(dt);
     } else if (mode === "takeapart") {
@@ -1691,6 +1757,8 @@ function selectDino(step: number): void {
 uiActions.prev = () => selectDino(-1);
 uiActions.next = () => selectDino(1);
 let habitatPending = false;
+let habitatLoading = false;
+let habitatCompiled = false;
 
 function openHabitat(): void {
     if (enterHabitat(builtIds())) {
@@ -1699,22 +1767,67 @@ function openHabitat(): void {
         sfx("whoosh", 0.55, 1.15);
     }
 }
+
+async function startExploreLoading(): Promise<void> {
+    if (habitatLoading) {
+        return;
+    }
+    habitatLoading = true;
+    habitatPending = false;
+    renderer.sceneEnabled = false;
+    setAudioPaused(true);
+    showLoading("Dino Valley!", "Loading forest & lake...", 0.05);
+    await task.wait();
+    try {
+        if (!isWorldBuilt()) {
+            await buildWorldScenery((label: string, p: number) => {
+                setLoading(label, 0.06 + p * 0.78);
+            });
+        }
+        if (mode !== "pick" && mode !== "built") {
+            return;
+        }
+        if (!enterHabitat(builtIds())) {
+            return;
+        }
+        if (!habitatCompiled) {
+            setLoading("Preparing world...", 0.92);
+            await task.wait();
+            await renderer.compileAsync(scene, habitatCamera());
+            habitatCompiled = true;
+            await task.wait();
+        }
+        mode = "habitat";
+        uiSetMode("habitat");
+        sfx("whoosh", 0.55, 1.15);
+    } catch (error) {
+        console.log(error instanceof Error ? error.message : "Could not open habitat");
+        exitHabitat();
+        applyRuntime(active);
+        enterPick();
+    } finally {
+        setAudioPaused(false);
+        habitatLoading = false;
+        renderer.sceneEnabled = true;
+        hideLoading();
+    }
+    startHabAudio();
+}
+
 uiActions.habitat = () => {
     if (mode !== "pick" && mode !== "built") {
         return;
     }
-    if (!isWorldBuilt()) {
+    if (!bootReady) {
         if (!habitatPending) {
             habitatPending = true;
             sfx("click", 0.75, 1.2);
         }
-        if (bootReady) {
-            // First visit: grow the scenery over the next frames, then walk in (see update()).
-            buildWorldScenery();
-        }
         return;
     }
-    if (!bootReady) {
+    if (!isWorldBuilt() || !habitatCompiled) {
+        sfx("click", 0.75, 1.2);
+        startExploreLoading();
         return;
     }
     openHabitat();

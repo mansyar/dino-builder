@@ -9,6 +9,7 @@ import { anyFetchReady, anyPetAvailable, feedCreature, fetchActive, fetchCarry, 
 import { WATER_Y, colliders, groundH, waterDepthAt } from "./ground";
 import { habRoot } from "./world";
 import { loadedNature } from "../game/models";
+import { qualityTier } from "../game/perf";
 import { setHabToast } from "../ui/ui";
 
 export const playEvents = {
@@ -54,8 +55,9 @@ function fillPlayModels(): void {
             continue;
         }
         const clone = src.clone(true);
+        const allowShadows = qualityTier() > 0;
         clone.traverse((o: Object3D) => {
-            o.castShadow = true;
+            o.castShadow = allowShadows;
         });
         pm.holder.add(clone);
         pm.filled = true;

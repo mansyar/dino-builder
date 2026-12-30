@@ -7,7 +7,7 @@ import { qualityTier, stepQualityDown } from "../../src/game/perf";
 // Quality tiers: desktop starts on 2 (MSAA, shadows, bloom, clearcoat), stepped down to 0
 // (phone profile: no MSAA/shadows/bloom) and the game must keep working on the low tier.
 export default async function run(page: Page): Promise<void> {
-    for (let i = 0; i < 300 && !debugBootReady(); i++) {
+    for (let i = 0; i < 450 && !debugBootReady(); i++) {
         await page.step(2);
     }
     expect(debugBootReady()).toBeTruthy();

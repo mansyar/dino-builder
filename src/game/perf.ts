@@ -5,9 +5,9 @@
 import { renderer } from "clay";
 
 function looksHandheld(): boolean {
-    // Phones report a short CSS viewport (landscape height ~360-450) with a high pixel ratio.
+    // Phones and compact tablets report a short CSS viewport with a high pixel ratio.
     const shortSide = Math.min(window.innerWidth, window.innerHeight);
-    return shortSide <= 760 && window.devicePixelRatio >= 1.8;
+    return shortSide <= 840 && window.devicePixelRatio >= 1.5;
 }
 
 let tier: number = 2;
@@ -68,8 +68,9 @@ let lastNow = performance.now();
 let windowStart = lastNow;
 let windowFrames = 0;
 let warmupMs = 2600;
+let severeFrames = 0;
 
-/** Called every frame: downgrades the tier when average real frame time stays under ~30 fps. */
+/** Called every frame: downgrades the tier when average real frame time stays under ~34 fps. */
 export function watchFrameTime(): void {
     const now = performance.now();
     const frameMs = now - lastNow;
@@ -79,14 +80,21 @@ export function watchFrameTime(): void {
         warmupMs -= frameMs;
         windowStart = now;
         windowFrames = 0;
+        severeFrames = 0;
         return;
     }
-    // One stutter (garbage collection, model decode) should not trigger a downgrade by itself.
+    // Single GC stutter is ignored; 3 consecutive frames > 400 ms (<2.5 fps) step down immediately.
     if (frameMs > 400) {
-        windowStart = now;
-        windowFrames = 0;
+        severeFrames += 1;
+        if (severeFrames >= 3) {
+            severeFrames = 0;
+            windowStart = now;
+            windowFrames = 0;
+            stepQualityDown();
+        }
         return;
     }
+    severeFrames = 0;
     windowFrames += 1;
     const elapsed = now - windowStart;
     if (elapsed >= WINDOW_MS) {

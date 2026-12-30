@@ -300,18 +300,12 @@ function buildBush(berries: boolean): s.Part {
 function buildFern(): s.Part {
     const even: s.Part[] = [];
     const odd: s.Part[] = [];
-    const count = 8;
+    const count = 6;
     for (let i = 0; i < count; i++) {
-        const a = ((i / count) * 360 + (i % 2) * 12) * (Math.PI / 180);
-        const len = i % 2 === 0 ? 1120 : 880;
-        const dx = Math.cos(a);
-        const dy = Math.sin(a);
-        const frond = s.wire("Frond" + i, openPath([
-            new Vector3(0, 0, 20),
-            new Vector3(dx * len * 0.45, dy * len * 0.45, len * 0.36),
-            new Vector3(dx * len, dy * len, len * 0.16),
-        ]), { diameters: [[0, 110], [0.35, 220], [0.75, 160], [1, 18]], tip: "sharp" });
-        s.scaleAxes(frond, new Vector3(1, 1, 0.38));
+        const a = ((i / count) * 360 + (i % 2) * 14) * (Math.PI / 180);
+        const len = i % 2 === 0 ? 1100 : 880;
+        const frond = s.wedge("Frond" + i, 240, len, 70, 20);
+        s.at(frond, { z: 30, rx: -22, rz: (a * 180) / Math.PI - 90 });
         if (i % 2 === 0) even.push(frond);
         else odd.push(frond);
     }
@@ -319,30 +313,21 @@ function buildFern(): s.Part {
 }
 
 function buildGrass(): s.Part {
-    // Lush curved meadow grass cluster (9 varied blades merged into 2 lush green tones)
+    // Crisp low-poly meadow grass tuft (5 tapered cones instead of 9 spline wires -> ~10x fewer tris!)
     const bladesA: s.Part[] = [];
     const bladesB: s.Part[] = [];
     const specs: number[][] = [
-        [0, 0, 460, 22, 0],
-        [90, 45, 540, 28, 52],
-        [-80, 60, 410, 32, 112],
-        [-70, -75, 490, 25, 174],
-        [85, -70, 430, 30, 238],
-        [20, -20, 560, 14, 304],
-        [140, -10, 360, 36, 20],
-        [-135, -15, 380, 35, 198],
-        [10, 130, 350, 34, 92],
+        [0, 0, 520, 10, 0],
+        [95, 45, 490, 24, 52],
+        [-85, 65, 410, 28, 128],
+        [-75, -80, 460, 22, 205],
+        [88, -72, 390, 30, 300],
     ];
     for (let i = 0; i < specs.length; i++) {
-        const sp = specs[i] ?? [0, 0, 420, 24, 0];
-        const x = sp[0] ?? 0, y = sp[1] ?? 0, h = sp[2] ?? 420, lean = sp[3] ?? 24, deg = sp[4] ?? 0;
-        const rad = (deg * Math.PI) / 180;
-        const reach = Math.sin((lean * Math.PI) / 180) * h;
-        const b = s.wire("Blade" + i, openPath([
-            new Vector3(x, y, -15),
-            new Vector3(x + Math.cos(rad) * reach * 0.45, y + Math.sin(rad) * reach * 0.45, h * 0.56),
-            new Vector3(x + Math.cos(rad) * reach, y + Math.sin(rad) * reach, h),
-        ]), { diameters: [[0, 76], [0.45, 58], [1, 4]], tip: "sharp" });
+        const sp = specs[i] ?? [0, 0, 440, 22, 0];
+        const x = sp[0] ?? 0, y = sp[1] ?? 0, h = sp[2] ?? 440, lean = sp[3] ?? 22, deg = sp[4] ?? 0;
+        const b = s.cone("Blade" + i, 104, h, 8);
+        s.at(b, { x: x, y: y, z: -15, ry: lean, rz: deg });
         if (i % 2 === 0) bladesA.push(b);
         else bladesB.push(b);
     }
@@ -350,39 +335,40 @@ function buildGrass(): s.Part {
 }
 
 function buildFlowerCluster(name: string, petalColor: number, petalColor2: number, coreColor: number): s.Part {
-    // Multi-bloom wildflower tuft (3 varied-height stems + cupped petals + basal leaves)
+    // Lightweight stylized wildflower tuft (3 varied-height stems + crisp 5-petal discs + basal leaves)
     const stems: s.Part[] = [];
     const petalsA: s.Part[] = [];
     const petalsB: s.Part[] = [];
     const cores: s.Part[] = [];
     const blooms: number[][] = [
-        [0, 0, 460, 1.0, 0],
-        [200, 120, 360, 0.82, 24],
-        [-180, 140, 320, 0.74, -20],
+        [0, 0, 460, 1.0],
+        [200, 120, 360, 0.84],
+        [-180, 140, 320, 0.76],
     ];
     for (let bi = 0; bi < blooms.length; bi++) {
-        const bl = blooms[bi] ?? [0, 0, 420, 1, 0];
+        const bl = blooms[bi] ?? [0, 0, 420, 1];
         const bx = bl[0] ?? 0, by = bl[1] ?? 0, bz = bl[2] ?? 420, sc = bl[3] ?? 1;
-        stems.push(s.wire("Stem" + bi, openPath([
-            new Vector3(bx * 0.3, by * 0.3, -15),
-            new Vector3(bx * 0.75, by * 0.75, bz * 0.55),
-            new Vector3(bx, by, bz),
-        ]), { diameters: [[0, 44 * sc], [1, 26 * sc]], tip: "flat" }));
+        const stem = s.cone("Stem" + bi, 54 * sc, bz + 20, 30 * sc);
+        s.at(stem, { x: bx, y: by, z: -15 });
+        stems.push(stem);
 
-        const pCount = 6;
+        const pCount = 5;
         for (let i = 0; i < pCount; i++) {
             const a = ((i / pCount) * 360 + bi * 22) * (Math.PI / 180);
-            const p = blob("P" + bi + "_" + i, 195 * sc, 1.05, 0.68, 0.36, bx + Math.cos(a) * 118 * sc, by + Math.sin(a) * 118 * sc, bz + 24 * sc);
+            const p = s.cylinder("P" + bi + "_" + i, 175 * sc, 44 * sc);
+            s.at(p, { x: bx + Math.cos(a) * 116 * sc, y: by + Math.sin(a) * 116 * sc, z: bz });
             if (i % 2 === 0) petalsA.push(p);
             else petalsB.push(p);
         }
-        cores.push(blob("Core" + bi, 155 * sc, 1.0, 1.0, 0.62, bx, by, bz + 48 * sc));
+        const core = s.cylinder("Core" + bi, 150 * sc, 64 * sc);
+        s.at(core, { x: bx, y: by, z: bz + 12 * sc });
+        cores.push(core);
     }
-    // Basal leaves
-    for (let i = 0; i < 4; i++) {
-        const a = (i * 90 + 35) * (Math.PI / 180);
-        const l = blob("Leaf" + i, 240, 1.35, 0.55, 0.25, Math.cos(a) * 140, Math.sin(a) * 140, 50);
-        s.at(l, { rz: i * 90 + 35 });
+    for (let i = 0; i < 3; i++) {
+        const a = (i * 120 + 25) * (Math.PI / 180);
+        const l = s.cylinder("Leaf" + i, 210, 28);
+        s.scaleAxes(l, new Vector3(1.25, 0.65, 1));
+        s.at(l, { x: Math.cos(a) * 130, y: Math.sin(a) * 130, z: 10, rz: i * 120 + 25 });
         stems.push(l);
     }
     return s.group(
@@ -954,7 +940,7 @@ function build(): s.Part {
 }
 
 export default function bake(): Object3D {
-    s.detail(14);
+    s.detail(8);
     const nature = build();
     return nature.mesh;
 }

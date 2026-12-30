@@ -88,14 +88,16 @@ fill.position.set(3.8, 3.2, 6.0);
 fill.visible = highEnd;
 
 // Image-based ambient comes from the sky cubemap; phones skip it to keep shaders cheap.
+let roomEnv: Sky | undefined = undefined;
 if (qualityTier() > 0) {
-    scene.environment = new Sky({ sunPosition: new Vector3(-4.2, 8.8, 6.2) });
+    roomEnv = new Sky({ sunPosition: new Vector3(-4.2, 8.8, 6.2) });
+    scene.environment = roomEnv;
     scene.environmentIntensity = 0.04;
 }
 
 function setupColorTex(tex: Texture, repeatX: number = 1, repeatY: number = 1, tile: boolean = false): Texture {
     tex.colorSpace = SRGBColorSpace;
-    tex.anisotropy = 8;
+    tex.anisotropy = lowTier() ? 1 : 8;
     if (tile) {
         tex.wrapS = RepeatWrapping;
         tex.wrapT = RepeatWrapping;
@@ -307,6 +309,12 @@ function applyStageQuality(): void {
     softbox.visible = high;
     rim.visible = tier > 0;
     fill.visible = high;
+    sunPatch.visible = tier > 0;
+    if (tier === 0) {
+        scene.environment = null;
+    } else if (roomEnv !== undefined) {
+        scene.environment = roomEnv;
+    }
     if (!playroomActive) {
         return;
     }

@@ -174,8 +174,8 @@
 
 /* dino shelf arrows + page dots */
 .arrow-btn { position: absolute; top: 45%; width: 5.6rem; height: 5.6rem; }
-.arrow-prev { left: 2.4rem; }
-.arrow-next { right: 2.4rem; }
+.arrow-prev { left: var(--edge-inset); }
+.arrow-next { right: var(--edge-inset); }
 .m-pick .arrow-btn { display: flex; }
 
 .dino-dots { margin-top: 0.65rem; display: flex; gap: 0.72rem; align-items: center; }
@@ -207,7 +207,7 @@
 .pick-bottom { position: absolute; left: 0; right: 0; bottom: 2.8rem; display: none; justify-content: center; }
 .m-pick .pick-bottom { display: flex; }
 
-.sticker-slot { position: absolute; right: 2.2rem; top: 1.8rem; display: none; flex-direction: column; align-items: center; gap: 0.28rem; }
+.sticker-slot { position: absolute; right: var(--edge-inset); top: 1.8rem; display: none; flex-direction: column; align-items: center; gap: 0.28rem; }
 .m-pick .sticker-slot { display: flex; }
 .slot-circle {
     width: 5.8rem;
@@ -469,6 +469,47 @@
 .hab-left, .hab-right { width: 5.3rem; height: 5.3rem; }
 .hab-left .hab-icon, .hab-right .hab-icon { width: 52%; height: 52%; }
 
+/* virtual analog thumbstick */
+.hab-stick {
+    position: relative;
+    width: 9.4rem;
+    height: 9.4rem;
+    border-radius: 50%;
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.56) 100%);
+    border: 0.32rem solid rgba(255, 255, 255, 0.88);
+    box-shadow: inset 0 0.28rem 0.7rem rgba(36, 74, 112, 0.18), 0 0.45rem 1.2rem rgba(28, 64, 96, 0.24);
+    box-sizing: border-box;
+    cursor: pointer;
+}
+.hab-stick-ring {
+    position: absolute;
+    inset: 1.45rem;
+    border-radius: 50%;
+    border: 0.18rem solid rgba(44, 93, 143, 0.18);
+    pointer-events: none;
+}
+.hab-stick-knob {
+    position: relative;
+    width: 4.35rem;
+    height: 4.35rem;
+    border-radius: 50%;
+    background: linear-gradient(180deg, #ffffff 0%, #dff3fb 62%, #b5e1f2 100%);
+    border: 0.32rem solid #ffffff;
+    box-shadow: inset 0 0.18rem 0 rgba(255, 255, 255, 0.9), 0 0.28rem 0 #6ca6c2, 0 0.55rem 1.0rem rgba(28, 64, 96, 0.32);
+    pointer-events: none;
+    transition: box-shadow 0.08s ease-out;
+}
+.hab-stick.held .hab-stick-knob {
+    background: linear-gradient(180deg, #7be0ff 0%, #3fb8e3 65%, #2794bf 100%);
+    box-shadow: inset 0 0.18rem 0 rgba(255, 255, 255, 0.55), 0 0.14rem 0 #1c6b96, 0 0.4rem 0.85rem rgba(22, 86, 122, 0.38);
+}
+
 .hab-walk {
     width: 7.2rem;
     height: 7.2rem;
@@ -704,3 +745,75 @@
 .hab-play:hover, .hab-feed:hover { transform: translateX(-50%) translateY(-0.12rem) scale(1.04); }
 .hab-play:active, .hab-feed:active { transform: translateX(-50%) translateY(0.2rem) scale(0.96); }
 .album-chip-count svg { width: 1.85rem; height: 1.85rem; }
+
+/* ---------- low-tier mobile animation trims ---------- */
+.hud.low-tier .cel-rays,
+.hud.low-tier .badge-rays { animation: none; }
+
+/* ---------- loading screen (boot + first Explore build) ---------- */
+.loading-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(180deg, #7bd0f5 0%, #c6eefc 58%, #e4f8d8 100%);
+    pointer-events: auto;
+}
+.loading-screen.on { display: flex; }
+.loading-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.85rem;
+    padding: 2.2rem 3.4rem 2.4rem 3.4rem;
+    border-radius: 2.8rem;
+    background: linear-gradient(180deg, #fffdf7 0%, #f1f8fc 100%);
+    border: 0.42rem solid #ffffff;
+    box-shadow: 0 0.9rem 0 #a9c6d9, 0 1.8rem 3.4rem rgba(26, 64, 98, 0.28);
+    min-width: 28rem;
+}
+.loading-badge {
+    width: 6.4rem;
+    height: 6.4rem;
+    border-radius: 50%;
+    background: linear-gradient(180deg, #ffe873 0%, #ffb703 80%);
+    border: 0.36rem solid #ffffff;
+    padding: 0.85rem;
+    box-sizing: border-box;
+    box-shadow: 0 0.36rem 0 #c98600;
+    animation: gentlePulse 1.4s ease-in-out infinite;
+}
+.loading-screen.low-tier .loading-badge { animation: none; }
+.loading-title {
+    font-family: sans-serif;
+    font-size: 3.6rem;
+    font-weight: 900;
+    line-height: 1.05;
+    color: #285d92;
+    text-shadow: 0 0.18rem 0 rgba(255, 255, 255, 0.9);
+}
+.loading-sub {
+    font-family: sans-serif;
+    font-size: 1.55rem;
+    font-weight: 800;
+    color: #417099;
+}
+.loading-track {
+    width: 24rem;
+    height: 1.65rem;
+    border-radius: 99rem;
+    background: #d7e8f2;
+    border: 0.22rem solid #ffffff;
+    box-shadow: inset 0 0.16rem 0.3rem rgba(36, 74, 112, 0.2);
+    overflow: hidden;
+    margin-top: 0.25rem;
+}
+.loading-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 99rem;
+    background: linear-gradient(90deg, #52d68a 0%, #3cb8dc 100%);
+    transition: width 0.14s ease-out;
+}

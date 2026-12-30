@@ -28,7 +28,10 @@ export default async function render(page: Page): Promise<void> {
     debugSetBuilt(["trex", "mega"]);
     await page.step(8);
     await page.locator(".btn-habitat").click({ steps: 4 });
-    await page.step(36);
+    for (let i = 0; i < 200 && debugState().mode !== "habitat"; i++) {
+        await page.step(4);
+    }
+    await page.step(8);
     expect(debugState().mode).toBe("habitat");
 
     // ---------- left stick: push up walks forward ----------

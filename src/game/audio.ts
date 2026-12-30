@@ -1,7 +1,9 @@
 // All toy sounds are synthesized after startup in small per-frame chunks (no audio files), so the
 // top-level setup stays well inside Clay's two-second script budget on phones.
-import { AudioBuffer, audio, task } from "clay";
+import { AudioBuffer, audio } from "clay";
 import { AudioListener } from "three";
+import { waitAudioSlice } from "../audio-gate";
+import { lowTier } from "./perf";
 
 
 const listener = new AudioListener();
@@ -12,19 +14,22 @@ const TAU = Math.PI * 2;
 type Sample = (t: number) => number;
 
 /** Samples rendered per frame while filling a clip: short enough for slow phones, long enough to finish quickly. */
-const CHUNK = 4000;
+function chunkSize(): number {
+    return lowTier() ? 2000 : 4000;
+}
 
 async function synthAsync(duration: number, sample: Sample): Promise<AudioBuffer> {
     const length = Math.max(1, Math.ceil(duration * rate));
     const buffer = ctx.createBuffer(1, length, rate);
     const data = buffer.getChannelData(0);
-    for (let start = 0; start < length; start += CHUNK) {
-        const end = Math.min(length, start + CHUNK);
+    const chunk = chunkSize();
+    for (let start = 0; start < length; start += chunk) {
+        const end = Math.min(length, start + chunk);
         for (let i = start; i < end; i++) {
             const value = sample(i / rate);
             data[i] = value > 1 ? 1 : value < -1 ? -1 : value;
         }
-        await task.wait();
+        await waitAudioSlice();
     }
     return buffer;
 }

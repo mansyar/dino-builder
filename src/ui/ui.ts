@@ -27,13 +27,15 @@ export const uiActions = {
     feedDino: (): void => {},
 };
 
-/** Held state of the on-screen habitat buttons (walk / turn / up / down). */
+/** Held state of the on-screen habitat controls (virtual thumbstick + right-side action buttons). */
 export const habHold = {
     walk: false,
     left: false,
     right: false,
     up: false,
     down: false,
+    stickX: 0,
+    stickY: 0,
 };
 
 /** One-shot requests raised by on-screen habitat buttons. */
@@ -216,6 +218,9 @@ habCameraBtn.addEventListener("pointerdown", (e: PointerEvent) => {
 const habHomeBtn = make("button", "icon-btn hab-home-btn", hud);
 const habHomeIcon = make("span", "btn-icon", habHomeBtn);
 habHomeIcon.innerHTML = ICON_HOME;
+habHomeBtn.addEventListener("pointerdown", (e: PointerEvent) => {
+    e.stopPropagation();
+});
 habHomeBtn.addEventListener("click", () => uiActions.habHome());
 
 const habFound = make("div", "hab-found", hud);
@@ -269,8 +274,86 @@ function holdBtn(cls: string, icon: string, label: string, name: "walk" | "left"
     return b;
 }
 
-holdBtn("hab-left", ICON_PREV, "", "left", habPadLeft);
-holdBtn("hab-right", ICON_NEXT, "", "right", habPadLeft);
+// ---- left virtual thumbstick (walk forward/back + turn left/right) ----
+const habStick = make("div", "hab-stick", habPadLeft);
+make("div", "hab-stick-ring", habStick);
+const habStickKnob = make("div", "hab-stick-knob", habStick);
+const STICK_DEAD = 0.14;
+let stickId = -1;
+let stickCx = 0;
+let stickCy = 0;
+let stickMaxR = 40;
+
+function resetStick(): void {
+    stickId = -1;
+    habHold.stickX = 0;
+    habHold.stickY = 0;
+    habStick.classList.remove("held");
+    habStickKnob.style.transform = "translate(0px, 0px)";
+}
+
+function updateStick(clientX: number, clientY: number): void {
+    const dx = clientX - stickCx;
+    const dy = clientY - stickCy;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const clamped = dist > stickMaxR ? stickMaxR : dist;
+    const nx = dist > 0.001 ? dx / dist : 0;
+    const ny = dist > 0.001 ? dy / dist : 0;
+    const kx = nx * clamped;
+    const ky = ny * clamped;
+    habStickKnob.style.transform = "translate(" + kx.toFixed(1) + "px, " + ky.toFixed(1) + "px)";
+
+    const mag = clamped / Math.max(1, stickMaxR);
+    if (mag < STICK_DEAD) {
+        habHold.stickX = 0;
+        habHold.stickY = 0;
+    } else {
+        const scaled = (mag - STICK_DEAD) / (1 - STICK_DEAD);
+        habHold.stickX = nx * scaled;
+        habHold.stickY = -ny * scaled; // screen up = positive forward
+    }
+}
+
+habStick.addEventListener("pointerdown", (e: PointerEvent) => {
+    if (stickId !== -1) {
+        return;
+    }
+    e.stopPropagation();
+    e.preventDefault();
+    habStick.setPointerCapture(e.pointerId);
+    stickId = e.pointerId;
+    const rect = habStick.getBoundingClientRect();
+    stickCx = rect.left + rect.width * 0.5;
+    stickCy = rect.top + rect.height * 0.5;
+    stickMaxR = Math.max(18, rect.width * 0.34);
+    habStick.classList.add("held");
+    updateStick(e.clientX, e.clientY);
+});
+
+habStick.addEventListener("pointermove", (e: PointerEvent) => {
+    if (e.pointerId !== stickId) {
+        return;
+    }
+    e.stopPropagation();
+    e.preventDefault();
+    updateStick(e.clientX, e.clientY);
+});
+
+habStick.addEventListener("pointerup", (e: PointerEvent) => {
+    if (e.pointerId !== stickId) {
+        return;
+    }
+    e.stopPropagation();
+    e.preventDefault();
+    resetStick();
+});
+
+habStick.addEventListener("pointercancel", (e: PointerEvent) => {
+    if (e.pointerId === stickId) {
+        resetStick();
+    }
+});
+
 holdBtn("hab-walk", ICON_PAW, "", "walk", habPadRight);
 holdBtn("hab-up", ICON_UP, "Jump", "up", habUpRow);
 holdBtn("hab-down", ICON_DOWN, "Dive", "down", habUpRow);
@@ -346,17 +429,72 @@ for (let i = 0; i < DOTS; i++) {
     ringDots.push(dot);
 }
 
+// ---- loading screen (front boot + first Explore build) ----
+const loadScreen = make("div", "loading-screen on", document.body);
+const loadCard = make("div", "loading-card", loadScreen);
+const loadBadge = make("div", "loading-badge", loadCard);
+loadBadge.innerHTML = ICON_STAR_GOLD;
+const loadTitle = make("div", "loading-title", loadCard);
+loadTitle.textContent = "Dino Builder";
+const loadSub = make("div", "loading-sub", loadCard);
+loadSub.textContent = "Waking up the dinos...";
+const loadTrack = make("div", "loading-track", loadCard);
+const loadFill = make("div", "loading-fill", loadTrack);
+
+let loadPct = -1;
+let loadSubShown = "";
+let loadTitleShown = "Dino Builder";
+
+export function showLoading(titleText: string, subtitle: string, progress: number = 0): void {
+    if (titleText !== loadTitleShown) {
+        loadTitleShown = titleText;
+        loadTitle.textContent = titleText;
+    }
+    loadScreen.classList.add("on");
+    setLoading(subtitle, progress);
+}
+
+export function setLoading(subtitle: string, progress: number): void {
+    if (subtitle !== loadSubShown) {
+        loadSubShown = subtitle;
+        loadSub.textContent = subtitle;
+    }
+    const clamped = progress < 0 ? 0 : progress > 1 ? 1 : progress;
+    const pct = Math.round(clamped * 100);
+    if (pct !== loadPct) {
+        loadPct = pct;
+        loadFill.style.width = pct + "%";
+    }
+}
+
+export function hideLoading(): void {
+    loadScreen.classList.remove("on");
+}
+
+export function setLowTierUi(on: boolean): void {
+    lowTierUi = on;
+    if (on) {
+        hud.classList.add("low-tier");
+        loadScreen.classList.add("low-tier");
+    } else {
+        hud.classList.remove("low-tier");
+        loadScreen.classList.remove("low-tier");
+    }
+}
+
 let roarOn = false;
 let popOn = false;
+let lowTierUi = false;
 
 let habClass = "";
 
 export function setMode(mode: Mode): void {
+    const low = lowTierUi ? " low-tier" : "";
     if (mode === "habitat") {
         rebuildHabClass();
     } else {
         habClass = "";
-        hud.className = "hud m-" + mode;
+        hud.className = "hud m-" + mode + low;
     }
     hideRing();
     if (mode !== "celebrate") {
@@ -392,7 +530,7 @@ let habSnackShown = "@";
 
 function rebuildHabClass(): void {
     habClass = (habSwim ? " swim" : "") + (habUnder ? " underwater" : "") + (habPet ? " can-pet" : "") + (habPlay ? " can-play" : "") + (habFeed ? " can-feed" : "");
-    hud.className = "hud m-habitat" + habClass;
+    hud.className = "hud m-habitat" + habClass + (lowTierUi ? " low-tier" : "");
 }
 
 /** Updates the habitat HUD (swim / underwater tint classes, action buttons, counters). */
@@ -460,6 +598,7 @@ export function resetHabHold(): void {
     habHold.up = false;
     habHold.down = false;
     habTap.jump = false;
+    resetStick();
 }
 
 export function setPips(done: boolean[]): void {
@@ -511,24 +650,49 @@ export function setSticker(earned: boolean, count: number, total: number): void 
     playLabel.textContent = earned ? "BUILD AGAIN!" : "BUILD!";
 }
 
+let lastRingX = -9999;
+let lastRingY = -9999;
+let lastRingLit = -1;
+let lastRingRev = false;
+let ringVisible = false;
+
 export function showRing(x: number, y: number, fraction: number, reverse: boolean): void {
     const f = fraction < 0 ? 0 : fraction > 1 ? 1 : fraction;
-    ring.style.display = "block";
-    ring.style.left = (x - 72) + "px";
-    ring.style.top = (y - 72) + "px";
-    ring.className = reverse ? "ring cool" : "ring";
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    if (!ringVisible) {
+        ringVisible = true;
+        ring.style.display = "block";
+    }
+    if (rx !== lastRingX || ry !== lastRingY) {
+        lastRingX = rx;
+        lastRingY = ry;
+        ring.style.left = (rx - 72) + "px";
+        ring.style.top = (ry - 72) + "px";
+    }
+    if (reverse !== lastRingRev) {
+        lastRingRev = reverse;
+        ring.className = reverse ? "ring cool" : "ring";
+    }
     const lit = Math.round(f * DOTS);
-    for (let i = 0; i < ringDots.length; i++) {
-        const dot = ringDots[i];
-        if (dot === undefined) {
-            continue;
+    if (lit !== lastRingLit) {
+        lastRingLit = lit;
+        for (let i = 0; i < ringDots.length; i++) {
+            const dot = ringDots[i];
+            if (dot === undefined) {
+                continue;
+            }
+            dot.className = i < lit ? "rdot on" : "rdot";
         }
-        dot.className = i < lit ? "rdot on" : "rdot";
     }
 }
 
 export function hideRing(): void {
-    ring.style.display = "none";
+    if (ringVisible) {
+        ringVisible = false;
+        ring.style.display = "none";
+        lastRingLit = -1;
+    }
 }
 
 export function setRoar(on: boolean): void {

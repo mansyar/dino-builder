@@ -85,7 +85,10 @@ export default async function render(page: Page): Promise<void> {
 
     // ---- habitat: photo mode ----
     await page.locator(".btn-habitat").click({ steps: 4 });
-    await page.step(70);
+    for (let i = 0; i < 200 && debugState().mode !== "habitat"; i++) {
+        await page.step(4);
+    }
+    await page.step(12);
     expect(habDebug().active).toBe(true);
     expect(page.locator(".hab-camera")).toBeVisible();
 

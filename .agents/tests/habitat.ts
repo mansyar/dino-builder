@@ -52,7 +52,10 @@ export default async function render(page: Page): Promise<void> {
 
     // ---------- enter: only the built dino lives in the habitat ----------
     await page.locator(".btn-habitat").click({ steps: 4 });
-    await page.step(36);
+    for (let i = 0; i < 200 && debugState().mode !== "habitat"; i++) {
+        await page.step(4);
+    }
+    await page.step(8);
     expect(debugState().mode).toBe("habitat");
     let h = habDebug();
     expect(h.active).toBeTruthy();
@@ -69,10 +72,15 @@ export default async function render(page: Page): Promise<void> {
     h = habDebug();
     expect(dist2d(h.x, h.z, SPAWN_X, SPAWN_Z)).toBeGreaterThan(1.2);
 
-    // ---------- on-screen turn arrows ----------
+    // ---------- on-screen virtual thumbstick (push right to turn, push up to walk) ----------
     const yawA = h.yaw;
-    const rightBtn = await centerOf(page, ".hab-right");
-    await holdAt(page, rightBtn.x, rightBtn.y, 16);
+    const stick = await centerOf(page, ".hab-stick");
+    await page.mouse.move(stick.x, stick.y, { steps: 2 });
+    await page.mouse.down();
+    await page.mouse.move(stick.x + 48, stick.y, { steps: 4 });
+    await page.step(16);
+    await page.mouse.up();
+    await page.step(4);
     expect(Math.abs(habDebug().yaw - yawA)).toBeGreaterThan(0.35);
 
     // ---------- keyboard: walk, turn, jump ----------
