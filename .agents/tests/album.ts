@@ -1,12 +1,22 @@
 // Dino Book (album) + habitat photo / friend / diver badges.
 import "../../main";
 import { expect, type Page } from "clay/test";
-import { debugSetBuilt, debugState, resetProgress } from "../../src/game/game";
+import { debugBootReady, debugSetBuilt, debugState, resetProgress } from "../../src/game/game";
 import { habDebug, habLookAt, habSetPlayer, resetHabitatSave } from "../../src/habitat/habitat";
 import { TREX_HOME_X, TREX_HOME_Z } from "../../src/habitat/ground";
 import { petCreature } from "../../src/habitat/creatures";
 
+async function waitBoot(page: Page): Promise<void> {
+    for (let i = 0; i < 300 && !debugBootReady(); i++) {
+        await page.step(2);
+    }
+    if (!debugBootReady()) {
+        throw new Error("boot did not finish");
+    }
+}
+
 export default async function render(page: Page): Promise<void> {
+    await waitBoot(page);
     resetProgress();
     resetHabitatSave();
     debugSetBuilt(["trex", "mega"]);

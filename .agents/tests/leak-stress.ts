@@ -4,7 +4,7 @@
 // sampler to watch working set / private bytes.
 // Run: clay test .agents/tests/leak-stress.ts --size 960x540 --timeout 700
 import "../../main";
-import { debugState, resetProgress } from "../../src/game/game";
+import { debugBootReady, debugState, resetProgress } from "../../src/game/game";
 import type { DebugPartInfo, DebugScrewInfo } from "../../src/game/game";
 import { expect, type Page } from "clay/test";
 import { audio, renderer } from "clay";
@@ -132,7 +132,17 @@ async function oneCycle(page: Page): Promise<void> {
     await page.step(10);
 }
 
+async function waitBoot(page: Page): Promise<void> {
+    for (let i = 0; i < 300 && !debugBootReady(); i++) {
+        await page.step(2);
+    }
+    if (!debugBootReady()) {
+        throw new Error("boot did not finish");
+    }
+}
+
 export default async function run(page: Page): Promise<void> {
+    await waitBoot(page);
     resetProgress();
     await page.step(30);
     sample("boot");

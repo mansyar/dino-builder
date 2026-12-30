@@ -1,9 +1,9 @@
 // Living toy creatures for the habitat: procedural rig animation (idle, walk, swim, flap, hop),
 // dog-like curiosity (hide -> notice -> playful follow -> happy petting) and rising heart bursts.
-import { assets } from "clay";
 import { Group, Mesh, Object3D } from "three";
 import { DINOS } from "../game/config";
 import type { DinoId } from "../game/config";
+import { loadedDino, loadedNature } from "../game/models";
 import { creatureCall, habSfx } from "./habAudio";
 import {
     BRACHIO_HOME_X,
@@ -30,36 +30,11 @@ import {
     yawToFace,
 } from "./ground";
 import { habRoot, resolveCollisions, spawnRipple } from "./world";
-import { trace } from "../boot-trace";
 
-trace("mod creatures start");
 
-// Clean prototypes captured before the playroom mutates the GLB scenes (parts get re-parented
-// while building / taking apart), so habitat clones are always complete assembled toys.
-const trikeAsset = assets.gltf("assets/models/dino.glb");
-const trexAsset = assets.gltf("assets/models/trex.glb");
-const brachioAsset = assets.gltf("assets/models/brachio.glb");
-const stegAsset = assets.gltf("assets/models/steg.glb");
-const pteroAsset = assets.gltf("assets/models/pterodactyl.glb");
-const sarcAsset = assets.gltf("assets/models/sarcosuchus.glb");
-const megaAsset = assets.gltf("assets/models/megalodon.glb");
-const ankyAsset = assets.gltf("assets/models/anky.glb");
-const paraAsset = assets.gltf("assets/models/para.glb");
-trace("creatures-assets-done");
-
-// The playroom works on its own copy of every dino GLB, so these loaded scenes stay pristine prototypes.
-// Cloning one per creature is spread over frames in updateCreatures (see pendingSpawns).
-const PROTOS: Record<DinoId, Object3D> = {
-    trike: trikeAsset.scene,
-    trex: trexAsset.scene,
-    brachio: brachioAsset.scene,
-    steg: stegAsset.scene,
-    ptero: pteroAsset.scene,
-    sarc: sarcAsset.scene,
-    mega: megaAsset.scene,
-    anky: ankyAsset.scene,
-    para: paraAsset.scene,
-};
+// Creature models come from the shared lazy loader (src/game/models.ts): the playroom loads every
+// dino in the background at boot and keeps the loaded scenes pristine, so habitat clones are always
+// complete assembled toys. Cloning one per creature is spread over frames (see pendingSpawns).
 
 // ---- species tuning ----------------------------------------------------------------------
 type Kind = "land" | "air" | "water" | "amphib";
@@ -199,7 +174,8 @@ class Creature {
         this.id = cfg.id;
         this.name = speciesName(cfg.id);
         this.found = found;
-        const model = PROTOS[cfg.id].clone(true);
+        const proto = loadedDino(cfg.id);
+        const model = proto !== undefined ? proto.scene.clone(true) : new Group();
         model.scale.set(cfg.scale, cfg.scale, cfg.scale);
         model.traverse((o: Object3D) => {
             if (o instanceof Mesh) {
@@ -443,21 +419,35 @@ export function creatureCount(): number {
 
 // ---- 3D glossy hearts & gold stars pool --------------------------------------------------
 const HEART_N = 44;
-const natureForHearts = assets.gltf("assets/models/nature.glb");
-const heartProto = natureForHearts.scene.getObjectByName("HeartProp");
-const starProto = natureForHearts.scene.getObjectByName("StarProp");
 type HeartBit = { obj: Object3D; vx: number; vy: number; vz: number; life: number; max: number; wob: number; base: number; spin: number };
 const hearts: HeartBit[] = [];
 let heartCursor = 0;
-for (let i = 0; i < HEART_N; i++) {
-    const src = i % 3 === 0 ? (starProto ?? heartProto) : (heartProto ?? starProto);
-    const obj = src !== undefined ? src.clone(true) : new Group();
-    obj.visible = false;
-    habRoot.add(obj);
-    hearts.push({ obj: obj, vx: 0, vy: 0, vz: 0, life: 0, max: 1, wob: 0, base: 1, spin: 2 });
+let heartsReady = false;
+
+// Built on first use: the prop kit loads in the background when the habitat opens, so the pool is
+// filled from the shared lazy loader instead of at module setup.
+function ensureHearts(): void {
+    if (heartsReady) {
+        return;
+    }
+    const natureForHearts = loadedNature();
+    if (natureForHearts === undefined) {
+        return;
+    }
+    heartsReady = true;
+    const heartProto = natureForHearts.scene.getObjectByName("HeartProp");
+    const starProto = natureForHearts.scene.getObjectByName("StarProp");
+    for (let i = 0; i < HEART_N; i++) {
+        const src = i % 3 === 0 ? (starProto ?? heartProto) : (heartProto ?? starProto);
+        const obj = src !== undefined ? src.clone(true) : new Group();
+        obj.visible = false;
+        habRoot.add(obj);
+        hearts.push({ obj: obj, vx: 0, vy: 0, vz: 0, life: 0, max: 1, wob: 0, base: 1, spin: 2 });
+    }
 }
 
 export function heartBurst(x: number, y: number, z: number, count: number, power: number = 1): void {
+    ensureHearts();
     for (let i = 0; i < count; i++) {
         const b = hearts[heartCursor % HEART_N];
         heartCursor++;
@@ -997,8 +987,9 @@ export function petCreature(): DinoId | undefined {
 // ---- master update -----------------------------------------------------------------------
 export function updateCreatures(dt: number, px: number, py: number, pz: number, playerInWater: boolean, playerFeet: number): void {
     if (pendingSpawns.length > 0) {
-        const next = pendingSpawns.shift();
-        if (next !== undefined) {
+        const next = pendingSpawns[0];
+        if (next !== undefined && loadedDino(next.cfg.id) !== undefined) {
+            pendingSpawns.shift();
             const born = new Creature(next.cfg, next.found);
             creatures.push(born);
             habRoot.add(born.holder);

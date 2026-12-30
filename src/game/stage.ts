@@ -20,12 +20,10 @@ import {
     Texture,
     Vector3,
 } from "three";
-import { assets, renderer, scene, Sky } from "clay";
+import { assets, renderer, scene, Sky, task } from "clay";
 import sunbeamVert from "./sunbeam.vert.glsl";
 import sunbeamFrag from "./sunbeam.frag.glsl";
-import { trace } from "../boot-trace";
 
-trace("mod stage start");
 
 export type Pose = { px: number; py: number; pz: number; tx: number; ty: number; tz: number };
 
@@ -47,7 +45,6 @@ renderer.bloom.enabled = true;
 renderer.bloom.threshold = 1.18;
 renderer.bloom.strength = 0.18;
 renderer.bloom.radius = 0.28;
-trace("stage-renderer-set");
 
 scene.background = new Color(0xe4f0f5);
 scene.fog = new Fog(0xe4f0f5, 19, 44);
@@ -85,7 +82,6 @@ fill.position.set(3.8, 3.2, 6.0);
 
 scene.environment = new Sky({ sunPosition: new Vector3(-4.2, 8.8, 6.2) });
 scene.environmentIntensity = 0.04;
-trace("stage-sky-set");
 
 function setupColorTex(tex: Texture, repeatX: number = 1, repeatY: number = 1, tile: boolean = false): Texture {
     tex.colorSpace = SRGBColorSpace;
@@ -168,47 +164,64 @@ export function upgradeToyMaterials(root: Object3D): void {
     });
 }
 
-// Load crisp procedural SVG textures for the playroom stage (asset paths must be literals).
-const matTex = setupColorTex(assets.texture("assets/textures/playmat.svg"));
-const woodTex = setupColorTex(assets.texture("assets/textures/wood.svg"), 1, 1, true);
-const wallTex = setupColorTex(assets.texture("assets/textures/wallpaper.svg"), 1, 1, true);
-const posterLTex = setupColorTex(assets.texture("assets/textures/poster.svg"));
-const posterRTex = setupColorTex(assets.texture("assets/textures/poster_rainbow.svg"));
-const toolPadTex = setupColorTex(assets.texture("assets/textures/toolpad.svg"));
+let stageLoaded = false;
 
-const stage = assets.gltf("assets/models/stage.glb");
-trace("stage-textures-loaded");
-
-stage.scene.traverse((o: Object3D) => {
-    if (!(o instanceof Mesh)) {
+/**
+ * Loads the playroom backdrop and its SVG decals after setup, one request at a time, so a phone
+ * never stalls the startup budget decoding everything synchronously.
+ */
+export async function loadStageAsync(): Promise<void> {
+    if (stageLoaded) {
         return;
     }
-    o.receiveShadow = true;
-    o.castShadow = o.name.startsWith("Block") || o.name.startsWith("Prop");
+    // One asset per script slice (task.wait between every load): a phone shares two seconds of script
+    // time per frame, and decoding a texture or model can finish in the same slice it was requested.
+    const matTex = setupColorTex(await assets.loadTextureAsync("assets/textures/playmat.svg"));
+    await task.wait();
+    const woodTex = setupColorTex(await assets.loadTextureAsync("assets/textures/wood.svg"), 1, 1, true);
+    await task.wait();
+    const wallTex = setupColorTex(await assets.loadTextureAsync("assets/textures/wallpaper.svg"), 1, 1, true);
+    await task.wait();
+    const posterLTex = setupColorTex(await assets.loadTextureAsync("assets/textures/poster.svg"));
+    await task.wait();
+    const posterRTex = setupColorTex(await assets.loadTextureAsync("assets/textures/poster_rainbow.svg"));
+    await task.wait();
+    const toolPadTex = setupColorTex(await assets.loadTextureAsync("assets/textures/toolpad.svg"));
+    await task.wait();
+    const stage = await assets.loadGltfAsync("assets/models/stage.glb");
+    await task.wait();
 
-    const nm = o.name;
-    if (nm === "TableTop") {
-        applyPlanarUV(o, "xz", 3.6);
-        o.material = new MeshStandardMaterial({ map: woodTex, roughness: 0.62, metalness: 0.0 });
-    } else if (nm === "MatTop") {
-        applyPlanarUV(o, "xz");
-        o.material = new MeshStandardMaterial({ map: matTex, roughness: 0.9, metalness: 0.0 });
-    } else if (nm === "WallUpper") {
-        applyPlanarUV(o, "xy", 2.8);
-        o.material = new MeshStandardMaterial({ map: wallTex, roughness: 0.94, metalness: 0.0 });
-    } else if (nm === "PosterArtL") {
-        applyPlanarUV(o, "xy");
-        o.material = new MeshStandardMaterial({ map: posterLTex, roughness: 0.85, metalness: 0.0 });
-    } else if (nm === "PosterArtR") {
-        applyPlanarUV(o, "xy");
-        o.material = new MeshStandardMaterial({ map: posterRTex, roughness: 0.85, metalness: 0.0 });
-    } else if (nm === "ToolPad") {
-        applyPlanarUV(o, "xz");
-        o.material = new MeshStandardMaterial({ map: toolPadTex, roughness: 0.45, metalness: 0.0 });
-    }
-});
+    stage.scene.traverse((o: Object3D) => {
+        if (!(o instanceof Mesh)) {
+            return;
+        }
+        o.receiveShadow = true;
+        o.castShadow = o.name.startsWith("Block") || o.name.startsWith("Prop");
 
-trace("stage-glb-applied");
+        const nm = o.name;
+        if (nm === "TableTop") {
+            applyPlanarUV(o, "xz", 3.6);
+            o.material = new MeshStandardMaterial({ map: woodTex, roughness: 0.62, metalness: 0.0 });
+        } else if (nm === "MatTop") {
+            applyPlanarUV(o, "xz");
+            o.material = new MeshStandardMaterial({ map: matTex, roughness: 0.9, metalness: 0.0 });
+        } else if (nm === "WallUpper") {
+            applyPlanarUV(o, "xy", 2.8);
+            o.material = new MeshStandardMaterial({ map: wallTex, roughness: 0.94, metalness: 0.0 });
+        } else if (nm === "PosterArtL") {
+            applyPlanarUV(o, "xy");
+            o.material = new MeshStandardMaterial({ map: posterLTex, roughness: 0.85, metalness: 0.0 });
+        } else if (nm === "PosterArtR") {
+            applyPlanarUV(o, "xy");
+            o.material = new MeshStandardMaterial({ map: posterRTex, roughness: 0.85, metalness: 0.0 });
+        } else if (nm === "ToolPad") {
+            applyPlanarUV(o, "xz");
+            o.material = new MeshStandardMaterial({ map: toolPadTex, roughness: 0.45, metalness: 0.0 });
+        }
+    });
+    playroom.add(stage.scene);
+    stageLoaded = true;
+}
 
 // Subtle animated warm window sunbeam drifting softly across the playroom wall
 const sunbeamUniforms = { uTime: { value: 0 } };
@@ -234,7 +247,6 @@ playroom.add(sun.target);
 playroom.add(softbox);
 playroom.add(rim);
 playroom.add(fill);
-playroom.add(stage.scene);
 playroom.add(sunPatch);
 scene.add(playroom);
 
@@ -256,7 +268,6 @@ export function isPlayroomVisible(): boolean {
 
 scene.add(camera);
 renderer.camera = camera;
-trace("mod stage end");
 
 const cur: Pose = { px: PICK_POSE.px, py: PICK_POSE.py, pz: PICK_POSE.pz, tx: PICK_POSE.tx, ty: PICK_POSE.ty, tz: PICK_POSE.tz };
 const goal: Pose = { px: PICK_POSE.px, py: PICK_POSE.py, pz: PICK_POSE.pz, tx: PICK_POSE.tx, ty: PICK_POSE.ty, tz: PICK_POSE.tz };

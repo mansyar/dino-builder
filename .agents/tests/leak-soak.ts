@@ -2,7 +2,7 @@
 // counters every 10 s. Run with an external memory sampler to see whether process memory plateaus.
 // Run: clay test .agents/tests/leak-soak.ts --size 1280x720 --timeout 300
 import "../../main";
-import { debugState } from "../../src/game/game";
+import { debugBootReady, debugState } from "../../src/game/game";
 import { expect, type Page } from "clay/test";
 import { audio, renderer } from "clay";
 
@@ -30,7 +30,17 @@ function sample(tag: string): void {
     );
 }
 
+async function waitBoot(page: Page): Promise<void> {
+    for (let i = 0; i < 300 && !debugBootReady(); i++) {
+        await page.step(2);
+    }
+    if (!debugBootReady()) {
+        throw new Error("boot did not finish");
+    }
+}
+
 export default async function run(page: Page): Promise<void> {
+    await waitBoot(page);
     await page.step(60);
     expect(debugState().mode).toBe("pick");
     sample("t0");

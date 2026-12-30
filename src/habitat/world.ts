@@ -14,6 +14,7 @@ import {
     PlaneGeometry,
     RingGeometry,
     ShaderMaterial,
+    Texture,
     Vector2,
     Vector3,
 } from "three";
@@ -46,13 +47,12 @@ import {
     groundH,
     waterDepthAt,
 } from "./ground";
+import { loadNatureAsync } from "../game/models";
 import terrainVert from "./terrain.vert.glsl";
 import terrainFrag from "./terrain.frag.glsl";
 import waterVert from "./water.vert.glsl";
 import waterFrag from "./water.frag.glsl";
-import { trace } from "../boot-trace";
 
-trace("mod world start");
 
 export const habRoot = new Group();
 habRoot.visible = false;
@@ -214,10 +214,7 @@ function kindCastsShadow(kind: string): boolean {
     );
 }
 
-const natureAsset = assets.gltf("assets/models/nature.glb");
-
-async function buildPropsAsync(): Promise<void> {
-    const protoRoot = natureAsset.scene;
+async function buildPropsAsync(protoRoot: Object3D): Promise<void> {
     const protoCache = new Map<string, Object3D>();
     let placed = 0;
     for (const spot of PROPS) {
@@ -286,10 +283,7 @@ async function buildPropsAsync(): Promise<void> {
 }
 
 // ---- GPU ambient particles (sunlit meadow pollen + underwater reef bubbles) --------------
-const softTex = assets.texture("assets/textures/particle_soft.svg");
-
 const pollen = new ParticleEmitter();
-pollen.texture = softTex;
 pollen.shape = ParticleEmitterShape.Box;
 pollen.scale.set(34, 6, 34);
 pollen.position.set(4, 4.5, 4);
@@ -309,7 +303,6 @@ for (let i = 0; i < BUBBLE_SPOTS.length; i++) {
     const sp = BUBBLE_SPOTS[i];
     if (sp === undefined) continue;
     const em = new ParticleEmitter();
-    em.texture = softTex;
     em.shape = ParticleEmitterShape.Sphere;
     em.scale.set(0.6, 0.3, 0.6);
     em.position.set(sp.x, sp.y, sp.z);
@@ -324,6 +317,13 @@ for (let i = 0; i < BUBBLE_SPOTS.length; i++) {
     em.enabled = false;
     habRoot.add(em);
     reefBubbles.push(em);
+}
+
+function applyParticleTexture(tex: Texture): void {
+    pollen.texture = tex;
+    for (const em of reefBubbles) {
+        em.texture = tex;
+    }
 }
 
 /** Enables/disables ambient habitat particle emitters on enter/exit. */
@@ -376,7 +376,6 @@ export function spawnRipple(x: number, z: number, maxScale: number = 2.8): void 
     r.mat.opacity = 0.62;
 }
 
-trace("mod world end");
 
 let worldBuilt = false;
 let worldBuilding = false;
@@ -396,11 +395,16 @@ export async function buildWorldScenery(): Promise<void> {
     }
     worldBuilding = true;
     await task.wait();
+    // Background loads: synchronous assets.* at setup cost phones the whole two-second startup budget.
+    const natureModel = await loadNatureAsync();
+    const soft = await assets.loadTextureAsync("assets/textures/particle_soft.svg");
+    applyParticleTexture(soft);
+    await task.wait();
     habRoot.add(buildTerrain());
     await task.wait();
     habRoot.add(buildWater());
     await task.wait();
-    await buildPropsAsync();
+    await buildPropsAsync(natureModel.scene);
     worldBuilt = true;
 }
 

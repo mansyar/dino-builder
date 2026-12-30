@@ -2,9 +2,7 @@
 import { BoxGeometry, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, RingGeometry, SphereGeometry, Vector3 } from "three";
 import { scene } from "clay";
 import { CONFETTI } from "./config";
-import { trace } from "../boot-trace";
 
-trace("mod effects start");
 
 type Bit = {
     mesh: Mesh;

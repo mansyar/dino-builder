@@ -1,7 +1,7 @@
 // Play pack checks: Fetch (ball -> chasing friend -> returns), Star Hunt (land + underwater), Snack Time (pick + feed), persistence and Dino Book chips.
 import "../../main";
 import { expect, type Page } from "clay/test";
-import { debugSetBuilt, debugState, resetProgress } from "../../src/game/game";
+import { debugBootReady, debugSetBuilt, debugState, resetProgress } from "../../src/game/game";
 import { habDebug, habLookAt, habSetPlayer, resetHabitatSave } from "../../src/habitat/habitat";
 import { getHabSave } from "../../src/habitat/habSave";
 import { foodPos, playDebug, starPos } from "../../src/habitat/play";
@@ -31,7 +31,17 @@ async function walkToTrex(page: Page): Promise<void> {
     await page.step(24);
 }
 
+async function waitBoot(page: Page): Promise<void> {
+    for (let i = 0; i < 300 && !debugBootReady(); i++) {
+        await page.step(2);
+    }
+    if (!debugBootReady()) {
+        throw new Error("boot did not finish");
+    }
+}
+
 export default async function render(page: Page): Promise<void> {
+    await waitBoot(page);
     resetProgress();
     resetHabitatSave();
     debugSetBuilt(["trex", "trike"]);

@@ -1,5 +1,4 @@
 // Play pack for the habitat: Fetch (ball + chasing friend), Star Hunt (12 hidden stars) and Snack Time (berries, leaves, fish).
-import { assets } from "clay";
 import { Group, Object3D, Vector3 } from "three";
 import { sparkleBurst, confettiBurst } from "../game/effects";
 import { DINOS } from "../game/config";
@@ -9,6 +8,7 @@ import { addFetch, addSnack, addStarIndex, getHabSave, hasStarIndex } from "./ha
 import { anyFetchReady, anyPetAvailable, feedCreature, fetchActive, fetchCarry, setFetchBall, startFetch } from "./creatures";
 import { WATER_Y, colliders, groundH, waterDepthAt } from "./ground";
 import { habRoot } from "./world";
+import { loadedNature } from "../game/models";
 import { setHabToast } from "../ui/ui";
 
 export const playEvents = {
@@ -29,20 +29,37 @@ const playRoot = new Group();
 playRoot.name = "PlayPack";
 habRoot.add(playRoot);
 
-const nature = assets.gltf("assets/models/nature.glb");
+// Pickups are laid out at setup as empty holders; the visible prop clones are attached the first time
+// the habitat opens (fillPlayModels), once the nature kit has finished its background load in world.ts.
+const pendingModels: { holder: Object3D; name: string; filled: boolean }[] = [];
 
 function prototype(name: string): Object3D {
     const holder = new Group();
     holder.name = "Play_" + name;
-    const src = nature.scene.getObjectByName(name);
-    if (src !== undefined) {
+    pendingModels.push({ holder: holder, name: name, filled: false });
+    return holder;
+}
+
+function fillPlayModels(): void {
+    const nat = loadedNature();
+    if (nat === undefined) {
+        return;
+    }
+    for (const pm of pendingModels) {
+        if (pm.filled) {
+            continue;
+        }
+        const src = nat.scene.getObjectByName(pm.name);
+        if (src === undefined) {
+            continue;
+        }
         const clone = src.clone(true);
         clone.traverse((o: Object3D) => {
             o.castShadow = true;
         });
-        holder.add(clone);
+        pm.holder.add(clone);
+        pm.filled = true;
     }
-    return holder;
 }
 
 function planDist(ax: number, az: number, bx: number, bz: number): number {
@@ -191,6 +208,7 @@ function clearBall(): void {
 }
 
 export function playEnter(): void {
+    fillPlayModels();
     clearBall();
     snackKind = "";
     clockP = 0;

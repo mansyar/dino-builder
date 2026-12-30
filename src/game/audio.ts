@@ -2,9 +2,7 @@
 // top-level setup stays well inside Clay's two-second script budget on phones.
 import { AudioBuffer, audio, task } from "clay";
 import { AudioListener } from "three";
-import { trace } from "../boot-trace";
 
-trace("mod audio start");
 
 const listener = new AudioListener();
 const ctx = listener.context;
@@ -26,7 +24,6 @@ async function synthAsync(duration: number, sample: Sample): Promise<AudioBuffer
             const value = sample(i / rate);
             data[i] = value > 1 ? 1 : value < -1 ? -1 : value;
         }
-        trace("g-" + start);
         await task.wait();
     }
     return buffer;
@@ -47,7 +44,6 @@ export async function buildGameAudio(): Promise<void> {
         return;
     }
     built = true;
-    trace("gAudio-start");
     const c: Record<string, AudioBuffer> = {};
 
     c.click = await synthAsync(0.14, (t) => {
@@ -128,7 +124,6 @@ export async function buildGameAudio(): Promise<void> {
     });
 
     clips = c;
-    trace("gAudio-end");
 }
 
 export function sfx(name: string, volume: number = 1, pitch: number = 1): void {

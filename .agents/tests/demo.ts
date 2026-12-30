@@ -14,7 +14,7 @@
 // on-screen Dive button and meet the Megalodon underwater -> rise, home to the playroom and open
 // "My Dino Book" to see the T-Rex page with its polaroid.
 import "../../main";
-import { debugState, resetProgress } from "../../src/game/game";
+import { debugBootReady, debugState, resetProgress } from "../../src/game/game";
 import { habDebug, habSetPlayer, resetHabitatSave } from "../../src/habitat/habitat";
 import { LAKE_X, LAKE_Z } from "../../src/habitat/ground";
 import type { Page } from "clay/test";
@@ -146,7 +146,17 @@ async function turnTo(page: Page, tx: number, tz: number): Promise<void> {
     }
 }
 
+async function waitBoot(page: Page): Promise<void> {
+    for (let i = 0; i < 300 && !debugBootReady(); i++) {
+        await page.step(2);
+    }
+    if (!debugBootReady()) {
+        throw new Error("boot did not finish");
+    }
+}
+
 export default async function run(page: Page): Promise<void> {
+    await waitBoot(page);
     resetProgress();
     resetHabitatSave();
     await page.mouse.move(560, 470, { steps: 1 });

@@ -1,7 +1,7 @@
 // Loops the full build -> celebrate -> take apart flow for every dino on the shelf.
 // Run: clay test .agents/tests/multi-dino.ts --size 1280x720 --timeout 600
 import "../../main";
-import { debugState, resetProgress } from "../../src/game/game";
+import { debugBootReady, debugState, resetProgress } from "../../src/game/game";
 import type { DebugPartInfo, DebugScrewInfo } from "../../src/game/game";
 import { expect, type Page } from "clay/test";
 
@@ -176,7 +176,17 @@ async function runDino(page: Page, name: string, shot: string): Promise<void> {
     await expect(page.locator(".btn-play")).toHaveText("BUILD AGAIN!");
 }
 
+async function waitBoot(page: Page): Promise<void> {
+    for (let i = 0; i < 300 && !debugBootReady(); i++) {
+        await page.step(2);
+    }
+    if (!debugBootReady()) {
+        throw new Error("boot did not finish");
+    }
+}
+
 export default async function run(page: Page): Promise<void> {
+    await waitBoot(page);
     resetProgress();
     await page.step(10);
 

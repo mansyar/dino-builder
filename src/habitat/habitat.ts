@@ -56,7 +56,6 @@ import {
 import { DINOS } from "../game/config";
 import type { DinoId } from "../game/config";
 import { camera as roomCamera, setPlayroomVisible } from "../game/stage";
-import { trace } from "../boot-trace";
 import {
     flashCamera,
     habHold,
@@ -66,7 +65,6 @@ import {
     uiActions,
 } from "../ui/ui";
 
-trace("mod habitat start");
 const FOV = 62;
 const EYE = 1.18;
 const WALK = 3.4;
