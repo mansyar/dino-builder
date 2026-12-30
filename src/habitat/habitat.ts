@@ -56,6 +56,7 @@ import {
 import { DINOS } from "../game/config";
 import type { DinoId } from "../game/config";
 import { camera as roomCamera, setPlayroomVisible } from "../game/stage";
+import { qualityTier } from "../game/perf";
 import {
     flashCamera,
     habHold,
@@ -255,6 +256,7 @@ export function exitHabitat(): void {
     scene.fog = new Fog(0xe4f0f5, 19, 44);
     scene.environmentIntensity = 0.04;
     renderer.toneMappingExposure = 0.88;
+    renderer.bloom.enabled = qualityTier() > 0;
     renderer.bloom.threshold = 1.18;
     renderer.bloom.strength = 0.18;
     renderer.bloom.radius = 0.28;

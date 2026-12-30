@@ -288,7 +288,8 @@ function buildHindLeg(name: string, x: number, y: number, z: number): s.Part {
 }
 
 export default function bake(): Object3D {
-    s.detail(32);
+    // 20 radial segments: about half the triangles of 32 with almost no visible difference on the toy shapes (phones benefit most).
+    s.detail(20);
     const body = buildBody();
     const head = buildHead();
     const tail = buildTail();

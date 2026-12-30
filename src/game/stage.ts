@@ -21,6 +21,7 @@ import {
     Vector3,
 } from "three";
 import { assets, renderer, scene, Sky, task } from "clay";
+import { applyQualityRenderer, lowTier, onTierChange, qualityTier, watchFrameTime } from "./perf";
 import sunbeamVert from "./sunbeam.vert.glsl";
 import sunbeamFrag from "./sunbeam.frag.glsl";
 
@@ -36,12 +37,13 @@ export const BUILD_CLOSE_POSE: Pose = { px: 0, py: 3.55, pz: 5.2, tx: 0, ty: 0.5
 
 export const camera = new PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 90);
 
-renderer.pixelRatio = Math.min(window.devicePixelRatio, 2);
+// Quality profile: phones draw fewer pixels without MSAA, bloom or shadows (see perf.ts).
+applyQualityRenderer();
 renderer.toneMapping = ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.88;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = qualityTier() > 0;
 renderer.shadowMap.type = PCFShadowMap;
-renderer.bloom.enabled = true;
+renderer.bloom.enabled = qualityTier() > 0;
 renderer.bloom.threshold = 1.18;
 renderer.bloom.strength = 0.18;
 renderer.bloom.radius = 0.28;
@@ -53,12 +55,13 @@ scene.fog = new Fog(0xe4f0f5, 19, 44);
 // for glossy ABS clearcoat highlights, and cool rear rim for crisp silhouette separation.
 const hemi = new HemisphereLight(0xedf5ff, 0xc49f74, 0.56);
 
+const highEnd = qualityTier() >= 2;
 const sun = new DirectionalLight(0xffefd0, 1.92);
 sun.position.set(-4.2, 8.8, 6.2);
 sun.target.position.set(0, 0.45, 0.2);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.radius = 3.5;
+sun.castShadow = qualityTier() > 0;
+sun.shadow.mapSize.set(highEnd ? 2048 : 1024, highEnd ? 2048 : 1024);
+sun.shadow.radius = highEnd ? 3.5 : 2;
 sun.shadow.camera.left = -6.8;
 sun.shadow.camera.right = 6.8;
 sun.shadow.camera.top = 6.0;
@@ -69,19 +72,26 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.024;
 
 // Overhead studio softbox illuminates clearcoat on MeshPhysicalMaterial plastic toys.
+// (the softbox is the priciest light, so only the high profile keeps it on.)
 const softbox = new RectAreaLight(0xfff7e8, 1.55, 5.2, 2.8);
 softbox.position.set(1.2, 4.6, 3.4);
 softbox.lookAt(0, 0.5, 0.2);
+softbox.visible = highEnd;
 
 // Cool sky rim light carves the dino silhouette cleanly off the playroom wall.
 const rim = new DirectionalLight(0xd2ebff, 0.65);
 rim.position.set(4.8, 4.4, -3.4);
+rim.visible = qualityTier() > 0;
 
 const fill = new DirectionalLight(0xffe9d4, 0.26);
 fill.position.set(3.8, 3.2, 6.0);
+fill.visible = highEnd;
 
-scene.environment = new Sky({ sunPosition: new Vector3(-4.2, 8.8, 6.2) });
-scene.environmentIntensity = 0.04;
+// Image-based ambient comes from the sky cubemap; phones skip it to keep shaders cheap.
+if (qualityTier() > 0) {
+    scene.environment = new Sky({ sunPosition: new Vector3(-4.2, 8.8, 6.2) });
+    scene.environmentIntensity = 0.04;
+}
 
 function setupColorTex(tex: Texture, repeatX: number = 1, repeatY: number = 1, tile: boolean = false): Texture {
     tex.colorSpace = SRGBColorSpace;
@@ -237,6 +247,8 @@ const sunPatch = new Mesh(
 );
 sunPatch.position.set(-1.2, 2.7, -4.16);
 sunPatch.name = "SunPatch";
+// The soft window-light overlay is a full-surface shader: phones skip it.
+sunPatch.visible = !lowTier();
 
 // Everything belonging to the playroom lives in one group so the habitat can hide it in a blink.
 const playroom = new Group();
@@ -286,7 +298,27 @@ export function setCameraPose(pose: Pose, snap: boolean = false): void {
     }
 }
 
+/** Re-applies the playroom renderer look after the quality tier changes. */
+function applyStageQuality(): void {
+    const tier = qualityTier();
+    const high = tier >= 2;
+    renderer.shadowMap.enabled = tier > 0;
+    sun.castShadow = tier > 0;
+    softbox.visible = high;
+    rim.visible = tier > 0;
+    fill.visible = high;
+    if (!playroomActive) {
+        return;
+    }
+    renderer.bloom.enabled = tier > 0;
+    renderer.bloom.threshold = 1.18;
+    renderer.bloom.strength = high ? 0.18 : 0.1;
+    renderer.bloom.radius = 0.28;
+}
+onTierChange(applyStageQuality);
+
 export function update(dt: number): void {
+    watchFrameTime();
     if (!playroomActive) {
         return;
     }

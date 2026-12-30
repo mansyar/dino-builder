@@ -48,6 +48,7 @@ import {
     waterDepthAt,
 } from "./ground";
 import { loadNatureAsync } from "../game/models";
+import { onTierChange, qualityTier } from "../game/perf";
 import terrainVert from "./terrain.vert.glsl";
 import terrainFrag from "./terrain.frag.glsl";
 import waterVert from "./water.vert.glsl";
@@ -79,15 +80,16 @@ export const habSky = new Sky({
 const hemi = new HemisphereLight(0xc2e2ff, 0x5c8c3e, 0.52);
 habRoot.add(hemi);
 
+const highEnd = qualityTier() >= 2;
 export const habSun = new DirectionalLight(0xfff1d2, 2.45);
 habSun.castShadow = true;
-habSun.shadow.mapSize.set(2048, 2048);
+habSun.shadow.mapSize.set(highEnd ? 2048 : 1024, highEnd ? 2048 : 1024);
 habSun.shadow.camera.near = 1;
 habSun.shadow.camera.far = 68;
 habSun.shadow.bias = -0.0005;
 habSun.shadow.normalBias = 0.04;
 habSun.shadow.radius = 2.4;
-habSun.shadow.cascades = { count: 2, splitMode: "practical", practicalLambda: 0.58, lightMargin: 12, fade: true };
+habSun.shadow.cascades = { count: highEnd ? 2 : 1, splitMode: "practical", practicalLambda: 0.58, lightMargin: 12, fade: true };
 habSun.position.copy(SUN_DIR).multiplyScalar(70);
 habRoot.add(habSun);
 habRoot.add(habSun.target);
@@ -500,9 +502,15 @@ export function updateWorld(dt: number, camX: number, camZ: number): void {
 
 /** Applies the crisp, sunny outdoor look (called on habitat enter; playroom values are restored on exit). */
 export function applyHabitatLook(): void {
+    const tier = qualityTier();
     renderer.toneMappingExposure = 0.92;
-    renderer.bloom.enabled = true;
+    renderer.bloom.enabled = tier > 0;
     renderer.bloom.threshold = 1.28;
-    renderer.bloom.strength = 0.08;
+    renderer.bloom.strength = tier >= 2 ? 0.08 : 0.05;
     renderer.bloom.radius = 0.32;
 }
+onTierChange(() => {
+    if (habRoot.visible) {
+        applyHabitatLook();
+    }
+});

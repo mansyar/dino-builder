@@ -27,6 +27,7 @@ import {
     upgradeToyMaterials,
 } from "./stage";
 import { loadDinoAsync } from "./models";
+import { lowTier } from "./perf";
 import ghostVert from "./ghost.vert.glsl";
 import ghostFrag from "./ghost.frag.glsl";
 import { capturePhoto, enterHabitat, exitHabitat, habFeed, habThrow, habUpdate } from "../habitat/habitat";
@@ -356,7 +357,10 @@ function flipAlbum(step: number): void {
 
 // ---------- setup ----------
 function buildRuntime(def: DinoDef, roots: Object3D, takeTools: boolean): DinoRT {
-    upgradeToyMaterials(roots);
+    if (!lowTier()) {
+        // Clearcoat plastic is the expensive material; phones keep the plain baked plastic.
+        upgradeToyMaterials(roots);
+    }
     roots.traverse((o: Object3D) => {
         if (o instanceof Mesh) {
             o.castShadow = true;
