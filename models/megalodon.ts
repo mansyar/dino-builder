@@ -23,8 +23,6 @@ import {
     TOOTH,
     ball,
     buildBolt,
-    buildDriver,
-    buildWrench,
     buildEye,
     buildScrew,
     cheekBlush,
@@ -330,8 +328,6 @@ export default function bake(): Object3D {
     const finFR = buildFin("LegFR", 235, 280, 440, true);
     const finBL = buildFin("LegBL", -225, -235, 450, false);
     const finBR = buildFin("LegBR", -225, 235, 450, false);
-    const driver = buildDriver();
-    const wrench = buildWrench();
-    const rig = s.group("DinoRig", body, head, tail, finFL, finFR, finBL, finBR, driver, wrench);
+    const rig = s.group("DinoRig", body, head, tail, finFL, finFR, finBL, finBR);
     return rig.mesh;
 }

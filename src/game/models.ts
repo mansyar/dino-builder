@@ -63,3 +63,15 @@ export async function loadNatureAsync(): Promise<GLTF> {
     natureModel = model;
     return model;
 }
+
+let toolsModel: GLTF | undefined = undefined;
+
+/** Loads the shared toy tools (screwdriver + wrench) in the background (cached). */
+export async function loadToolsAsync(): Promise<GLTF> {
+    if (toolsModel !== undefined) {
+        return toolsModel;
+    }
+    const model = await assets.loadGltfAsync("assets/models/tools.glb");
+    toolsModel = model;
+    return model;
+}

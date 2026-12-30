@@ -23,8 +23,6 @@ import {
     RED_DARK,
     ball,
     buildBolt,
-    buildDriver,
-    buildWrench,
     buildEye,
     buildScrew,
     cheekBlush,
@@ -292,8 +290,6 @@ export default function bake(): Object3D {
     const wingR = buildWing("LegFR", 235, 315, 440);
     const legBL = buildHindLeg("LegBL", -225, -290, 420);
     const legBR = buildHindLeg("LegBR", -225, 290, 420);
-    const driver = buildDriver();
-    const wrench = buildWrench();
-    const rig = s.group("DinoRig", body, head, tail, wingL, wingR, legBL, legBR, driver, wrench);
+    const rig = s.group("DinoRig", body, head, tail, wingL, wingR, legBL, legBR);
     return rig.mesh;
 }

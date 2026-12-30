@@ -10,11 +10,12 @@
     "models/anky.ts",
     "models/para.ts",
     "models/nature.ts",
-    "models/stage.ts"
+    "models/stage.ts",
+    "models/tools.ts"
   ],
   "entry": "main.ts",
   "gameId": "dino-builder-db97d3edd2fe",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "title": "Dino Builder",
   "bundleId": "com.mansyar.dinobuilder",
   "icon": "assets/icon.png"

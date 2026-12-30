@@ -27,7 +27,7 @@ import {
     upgradeToyMaterials,
 } from "./stage";
 import { setAudioPaused, startGameAudio, startHabAudio } from "../boot-audio";
-import { loadDinoAsync } from "./models";
+import { loadDinoAsync, loadToolsAsync } from "./models";
 import { lowTier, qualityTier } from "./perf";
 import ghostVert from "./ghost.vert.glsl";
 import ghostFrag from "./ghost.frag.glsl";
@@ -367,12 +367,12 @@ function flipAlbum(step: number): void {
 }
 
 // ---------- setup ----------
-function buildRuntime(def: DinoDef, roots: Object3D, takeTools: boolean): DinoRT {
+function buildRuntime(def: DinoDef, roots: Object3D): DinoRT {
+    const allowShadows = qualityTier() > 0;
     if (!lowTier()) {
         // Clearcoat plastic is the expensive material; phones keep the plain baked plastic.
         upgradeToyMaterials(roots);
     }
-    const allowShadows = qualityTier() > 0;
     roots.traverse((o: Object3D) => {
         if (o instanceof Mesh) {
             o.castShadow = allowShadows;
@@ -380,25 +380,13 @@ function buildRuntime(def: DinoDef, roots: Object3D, takeTools: boolean): DinoRT
         }
     });
     const bigRig = need(roots, "DinoRig");
-    const driverNode = need(bigRig, "Screwdriver");
-    const wrenchNode = need(bigRig, "Wrench");
-    if (takeTools) {
-        driver = driverNode;
-        wrench = wrenchNode;
-        for (const toolNode of [driver, wrench]) {
-            toolNode.traverse((o: Object3D) => {
-                if (o instanceof Mesh) {
-                    o.castShadow = allowShadows;
-                }
-            });
-            // Tools live in world space, so they stay on the pad while the dino turns.
-            scene.add(toolNode);
+    // Defensive cleanup in case an older dino GLB still contains embedded tool nodes.
+    for (const oldName of ["Screwdriver", "Wrench"]) {
+        const oldTool = bigRig.getObjectByName(oldName);
+        if (oldTool !== undefined) {
+            bigRig.remove(oldTool);
+            oldTool.destroy();
         }
-    } else {
-        bigRig.remove(driverNode);
-        driverNode.destroy();
-        bigRig.remove(wrenchNode);
-        wrenchNode.destroy();
     }
 
     const rt: DinoRT = {
@@ -520,6 +508,25 @@ async function bootRuntimes(): Promise<void> {
         // Models load sequentially after setup (assets.load*Async), strictly separated from audio
         // synthesis so the phone stays well inside Clay's two-second script budget.
         await loadStageAsync();
+        const tools = await loadToolsAsync();
+        await task.wait();
+        const toolsRoot = tools.scene.clone(true);
+        const allowShadows = qualityTier() > 0;
+        if (!lowTier()) {
+            upgradeToyMaterials(toolsRoot);
+        }
+        driver = need(toolsRoot, "Screwdriver");
+        wrench = need(toolsRoot, "Wrench");
+        for (const toolNode of [driver, wrench]) {
+            toolNode.traverse((o: Object3D) => {
+                if (o instanceof Mesh) {
+                    o.castShadow = allowShadows;
+                }
+            });
+            toolNode.visible = false;
+            // Tools live in world space, so they stay on the pad while the dino turns.
+            scene.add(toolNode);
+        }
         setLoading("Waking up the dinos... 0 / " + DINOS.length, 0.14);
         for (let i = 0; i < DINOS.length; i++) {
             const def = DINOS[i];
@@ -532,7 +539,7 @@ async function bootRuntimes(): Promise<void> {
             const roots = model.scene.clone(true);
             scene.add(roots);
             roots.visible = false;
-            runtimes.push(buildRuntime(def, roots, i === 0));
+            runtimes.push(buildRuntime(def, roots));
             if (i === 0) {
                 applyRuntime(0);
                 progress = loadProgress();

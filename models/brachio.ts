@@ -18,8 +18,6 @@ import {
     PINK,
     ball,
     buildBolt,
-    buildDriver,
-    buildWrench,
     buildEye,
     buildScrew,
     cheekBlush,
@@ -211,8 +209,6 @@ export default function bake(): Object3D {
     const legFR = buildLeg("LegFR", 235, 285, 420);
     const legBL = buildLeg("LegBL", -225, -285, 420);
     const legBR = buildLeg("LegBR", -225, 285, 420);
-    const driver = buildDriver();
-    const wrench = buildWrench();
-    const rig = s.group("DinoRig", body, head, tail, legFL, legFR, legBL, legBR, driver, wrench);
+    const rig = s.group("DinoRig", body, head, tail, legFL, legFR, legBL, legBR);
     return rig.mesh;
 }

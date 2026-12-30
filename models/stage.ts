@@ -207,7 +207,7 @@ function buildBunting(y: number, z: number): s.Part {
 }
 
 export default function bake(): Object3D {
-    s.detail(28);
+    s.detail(16);
 
     // Warm oak tabletop slab with visible thickness and beveled edge; top sits at Z = -40 mm.
     const table = s.extrude("TableTop", s.rect(19000, 9200, 620), 420);
