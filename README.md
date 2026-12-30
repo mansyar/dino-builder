@@ -5,6 +5,14 @@ Built to play with touch or mouse, with big buttons, no timers and no fail state
 
 ![Dino Builder](media/screenshot.png)
 
+## Download
+
+- **Android phone (APK, 66.7 MB, Android 8+, ARM64, landscape):**
+  [latest APK](https://github.com/mansyar/dino-builder/releases/latest/download/Dino-Builder.apk) — one fixed link that always serves the newest release.
+  Open it on the phone, allow "Install unknown apps" for the browser / file manager, then install and open **Dino Builder**.
+  All releases are on the [Releases page](https://github.com/mansyar/dino-builder/releases).
+- **Windows PC:** a zipped desktop build is attached to each release as `Dino-Builder-windows-x64.zip` (unzip, then run `Dino Builder.exe`).
+
 ## How it plays
 
 1. **Pick a dino** from the shelf — Triceratops, T-Rex, Brachiosaurus, Stegosaurus, Pterodactyl, Sarcosuchus, Megalodon, Ankylosaurus and Parasaurolophus.
@@ -74,6 +82,9 @@ clay bake models/dino.ts       # re-bake one model after editing it
   (or download the artifact zip from the run page), unzip it and copy `Dino Builder.apk` to the phone
   (USB / Google Drive), allow "Install unknown apps" for the file manager, tap the APK, hold the phone in landscape.
   The APK is debug-signed for sideloading, targets Android 8+ (minSdk 26) and is ARM64 only.
+  **Making a release:** bump `version` in `clay.json`, commit, then push a tag (`git tag v1.2.0 && git push origin v1.2.0`)
+  or run the workflow manually with the `release` input set to the tag (e.g. `v1.2.0`). The `release` job then attaches the
+  APK to the GitHub Release as `Dino-Builder.apk` (a stable download URL, see above); pushing the tag also triggers the build.
   Repository secrets needed: `CLAY_TOKEN`, `CLAY_CRED_B64`, `CLAY_CRED_NAME`. If the macOS Clay CLI does not accept the
   stored credential, the job starts a Clay device sign-in and posts the sign-in link as a temporary issue named
   `ci-login-link-<run id>`: open the link in a browser, sign in with the Clay account, and the build continues on its own

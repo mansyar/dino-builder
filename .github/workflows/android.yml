@@ -14,11 +14,23 @@ name: Android APK
 # also watches the login issue's comments: paste the redirect URL (the address
 # the browser ended on after signing in) as a comment on that issue and the
 # step delivers it to the local Clay listener.
-# The finished APK is attached to the run as the "DinoBuilder-android-apk"
-# artifact (debug-signed, ARM64, Android 8+).
+# The finished APK is attached to the run as the "DinoBuilder-android-apk-<runner>"
+# artifact (debug-signed, ARM64, Android 8+) and, for releases, uploaded to a
+# GitHub Release as a stable-named asset "Dino-Builder.apk" so one link always
+# gives the newest APK:  https://github.com/mansyar/dino-builder/releases/latest/download/Dino-Builder.apk
+# Release triggers: pushing a tag like v1.2.0, or running the workflow manually
+# and filling in the "release" input.
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Also publish a GitHub Release with this tag (e.g. v1.2.0). Leave empty to only upload the workflow artifact."
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
 
 permissions:
   contents: read
@@ -179,3 +191,36 @@ jobs:
           path: dist/android/*.apk
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: apk
+    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release != '') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: DinoBuilder-android-apk-*
+          path: artifacts
+
+      - name: Upload APK to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.release || github.ref_name }}
+        run: |
+          set -euo pipefail
+          apk="$(find artifacts -name '*.apk' | sort | head -n 1)"
+          if [ -z "$apk" ]; then echo "::error::No APK artifact was produced."; exit 1; fi
+          # Stable asset name: /releases/latest/download/Dino-Builder.apk always serves the newest APK.
+          cp "$apk" Dino-Builder.apk
+          ls -la Dino-Builder.apk
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" Dino-Builder.apk --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" Dino-Builder.apk --repo "$GITHUB_REPOSITORY" \
+              --title "Dino Builder ${TAG} - Android APK" --generate-notes
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '"\(.url) " + ([.assets[] | "\(.name) (\(.size) bytes)"] | join(", "))'
