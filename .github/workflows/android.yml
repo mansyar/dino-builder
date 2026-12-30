@@ -196,93 +196,13 @@ jobs:
             exit 1
           fi
 
-          # Install apktool to inject the Android launcher icon, adaptive icon, and monotonic versionCode.
-          brew install apktool
-          work="$RUNNER_TEMP/apk-patch"
-          rm -rf "$work" && mkdir -p "$work"
-          apktool d -s -f -o "$work/app" "$raw_apk"
-
-          # Generate launcher icon mipmaps from assets/icon.png using macOS sips.
-          if [ -f assets/icon.png ]; then
-            for entry in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
-              dens="${entry%%:*}"
-              sz="${entry##*:}"
-              mkdir -p "$work/app/res/mipmap-${dens}"
-              sips -z "$sz" "$sz" assets/icon.png --out "$work/app/res/mipmap-${dens}/ic_launcher.png" >/dev/null
-              sips -z "$sz" "$sz" assets/icon.png --out "$work/app/res/mipmap-${dens}/ic_launcher_round.png" >/dev/null
-            done
-            sips -z 432 432 assets/icon.png --out "$work/app/res/mipmap-xxxhdpi/ic_launcher_foreground.png" >/dev/null
-            mkdir -p "$work/app/res/mipmap-anydpi-v26" "$work/app/res/values"
-            cat > "$work/app/res/values/ic_launcher_background.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <color name="ic_launcher_background">#57c4ed</color>
-          </resources>
-          EOF
-            cat > "$work/app/res/mipmap-anydpi-v26/ic_launcher.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@color/ic_launcher_background"/>
-              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
-          </adaptive-icon>
-          EOF
-            cp "$work/app/res/mipmap-anydpi-v26/ic_launcher.xml" "$work/app/res/mipmap-anydpi-v26/ic_launcher_round.xml"
-          fi
-
-          # Patch AndroidManifest.xml (add icon + roundIcon) and apktool.yml (monotonic versionCode + versionName).
-          VERSION_NAME="$(python3 -c 'import json; print(json.load(open("clay.json"))["version"])')"
-          VERSION_NAME="$VERSION_NAME" VERSION_CODE="$VERSION_CODE" WORK="$work" python3 - <<'PY'
-          import os, re
-          work = os.environ["WORK"]
-          vcode = str(max(2, int(os.environ["VERSION_CODE"])))
-          vname = os.environ["VERSION_NAME"]
-
-          manifest_path = os.path.join(work, "app", "AndroidManifest.xml")
-          with open(manifest_path, "r", encoding="utf-8") as f:
-              m = f.read()
-          if os.path.exists("assets/icon.png"):
-              if 'android:icon=' in m:
-                  m = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', m)
-              else:
-                  m = re.sub(r'<application\b', '<application android:icon="@mipmap/ic_launcher"', m, count=1)
-              if 'android:roundIcon=' in m:
-                  m = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/ic_launcher_round"', m)
-              else:
-                  m = re.sub(r'<application\b', '<application android:roundIcon="@mipmap/ic_launcher_round"', m, count=1)
-          with open(manifest_path, "w", encoding="utf-8") as f:
-              f.write(m)
-
-          yml_path = os.path.join(work, "app", "apktool.yml")
-          with open(yml_path, "r", encoding="utf-8") as f:
-              y = f.read()
-          y = re.sub(r'versionCode:\s*.*', f'versionCode: {vcode}', y)
-          y = re.sub(r'versionName:\s*.*', f'versionName: {vname}', y)
-          with open(yml_path, "w", encoding="utf-8") as f:
-              f.write(y)
-          print(f"Patched manifest & apktool.yml: versionName={vname} versionCode={vcode}")
-          PY
-
-          apktool b -o "$work/unsigned.apk" "$work/app"
-          bt="$ANDROID_HOME/build-tools/36.0.0"
-          "$bt/zipalign" -p -f 4 "$work/unsigned.apk" "$work/aligned.apk"
-
-          ks="$work/release.jks"
+          ks="$RUNNER_TEMP/release.jks"
           printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$ks"
           chmod 600 "$ks"
-          KS_PASS="$ANDROID_KEYSTORE_PASSWORD" KEY_PASS="$ANDROID_KEY_PASSWORD" \
-            "$bt/apksigner" sign \
-              --ks "$ks" \
-              --ks-key-alias "$ANDROID_KEY_ALIAS" \
-              --ks-pass env:KS_PASS \
-              --key-pass env:KEY_PASS \
-              --v1-signing-enabled true \
-              --v2-signing-enabled true \
-              --v3-signing-enabled true \
-              --out "$raw_apk" \
-              "$work/aligned.apk"
+          KS_PATH="$ks" KS_PASS="$ANDROID_KEYSTORE_PASSWORD" KEY_PASS="$ANDROID_KEY_PASSWORD" \
+            BUILD_TOOLS_VERSION="36.0.0" VERSION_CODE="$VERSION_CODE" \
+            python3 scripts/patch-apk.py "$raw_apk"
           rm -f "$ks"
-          "$bt/apksigner" verify --print-certs "$raw_apk"
-          "$bt/aapt2" dump badging "$raw_apk" | grep -E "package:|application-icon|application:" || true
           ls -la dist/android
 
       - name: Upload APK artifact
