@@ -43,16 +43,18 @@ const megaAsset = assets.gltf("assets/models/megalodon.glb");
 const ankyAsset = assets.gltf("assets/models/anky.glb");
 const paraAsset = assets.gltf("assets/models/para.glb");
 
+// The playroom works on its own copy of every dino GLB, so these loaded scenes stay pristine prototypes.
+// Cloning one per creature is spread over frames in updateCreatures (see pendingSpawns).
 const PROTOS: Record<DinoId, Object3D> = {
-    trike: trikeAsset.scene.clone(true),
-    trex: trexAsset.scene.clone(true),
-    brachio: brachioAsset.scene.clone(true),
-    steg: stegAsset.scene.clone(true),
-    ptero: pteroAsset.scene.clone(true),
-    sarc: sarcAsset.scene.clone(true),
-    mega: megaAsset.scene.clone(true),
-    anky: ankyAsset.scene.clone(true),
-    para: paraAsset.scene.clone(true),
+    trike: trikeAsset.scene,
+    trex: trexAsset.scene,
+    brachio: brachioAsset.scene,
+    steg: stegAsset.scene,
+    ptero: pteroAsset.scene,
+    sarc: sarcAsset.scene,
+    mega: megaAsset.scene,
+    anky: ankyAsset.scene,
+    para: paraAsset.scene,
 };
 
 // ---- species tuning ----------------------------------------------------------------------
@@ -403,16 +405,21 @@ export function feedCreature(): DinoId | undefined {
     return undefined;
 }
 
+// Creatures waiting for their model clone; updateCreatures builds at most one per frame so a phone
+// never has to clone all of them in a single frame.
+const pendingSpawns: { cfg: SpeciesCfg; found: boolean }[] = [];
+
 export function clearCreatures(): void {
     for (const c of creatures) {
         habRoot.remove(c.holder);
     }
     creatures.length = 0;
+    pendingSpawns.length = 0;
     petAvailable = false;
     fetcher = undefined;
 }
 
-/** Spawns one living toy per built dino. `foundIds` are creatures discovered on earlier visits. */
+/** Queues one living toy per built dino; each appears over the next frames as its model is prepared. */
 export function spawnCreatures(built: readonly DinoId[], foundIds: readonly DinoId[]): void {
     clearCreatures();
     for (const id of built) {
@@ -422,10 +429,7 @@ export function spawnCreatures(built: readonly DinoId[], foundIds: readonly Dino
                 already = true;
             }
         }
-        const cfg = CFG[id];
-        const c = new Creature(cfg, already);
-        creatures.push(c);
-        habRoot.add(c.holder);
+        pendingSpawns.push({ cfg: CFG[id], found: already });
     }
 }
 
@@ -988,6 +992,14 @@ export function petCreature(): DinoId | undefined {
 
 // ---- master update -----------------------------------------------------------------------
 export function updateCreatures(dt: number, px: number, py: number, pz: number, playerInWater: boolean, playerFeet: number): void {
+    if (pendingSpawns.length > 0) {
+        const next = pendingSpawns.shift();
+        if (next !== undefined) {
+            const born = new Creature(next.cfg, next.found);
+            creatures.push(born);
+            habRoot.add(born.holder);
+        }
+    }
     let anyPet = false;
     for (const c of creatures) {
         c.t += dt;

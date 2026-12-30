@@ -1,6 +1,6 @@
 // Dino Builder gameplay: drag parts to the waiting body, hold screws to tighten,
 // celebrate, collect the sticker, then unscrew and take it apart again.
-import { assets, scene, storage } from "clay";
+import { assets, scene, storage, task } from "clay";
 import { Box3, Color, DoubleSide, Euler, Mesh, MeshBasicMaterial, Object3D, Quaternion, Raycaster, ShaderMaterial, TorusGeometry, Vector2, Vector3 } from "three";
 import {
     DINOS,
@@ -30,6 +30,7 @@ import ghostFrag from "./ghost.frag.glsl";
 import { capturePhoto, enterHabitat, exitHabitat, habFeed, habThrow, habUpdate } from "../habitat/habitat";
 import { petCreature } from "../habitat/creatures";
 import { getHabSave } from "../habitat/habSave";
+import { buildWorldScenery, isWorldBuilt } from "../habitat/world";
 import {
     hideRing,
     setAlbum,
@@ -191,6 +192,13 @@ let activeScrew: ScrewRT | undefined = undefined;
 let tickTimer = 0;
 let progress: Progress = { built: [], stickers: 0 };
 
+// Boot: one runtime is assembled per frame after setup, so a phone's slow script startup stays
+// inside Clay's two-second budget. Clicks that arrive before the shelf is ready are replayed at the end.
+let bootReady = false;
+let bootAssets: Object3D[] = [];
+let pendingPlay = false;
+let pendingStep = 0;
+
 const restQuat = new Quaternion();
 const wrenchRestQuat = new Quaternion();
 
@@ -316,7 +324,7 @@ function refreshAlbum(): void {
 }
 
 function openAlbum(): void {
-    if (mode !== "pick") {
+    if (!bootReady || mode !== "pick") {
         return;
     }
     albumIndex = active;
@@ -482,6 +490,40 @@ function applyRuntime(index: number): void {
     setDinoName(rt.def.name);
 }
 
+async function bootRuntimes(): Promise<void> {
+    await task.wait();
+    for (let i = 0; i < DINOS.length; i++) {
+        const def = DINOS[i];
+        const assetScene = bootAssets[i];
+        if (def === undefined || assetScene === undefined) {
+            continue;
+        }
+        // The playroom works on a copy, so the loaded asset scenes stay pristine for the habitat creatures.
+        const roots = assetScene.clone(true);
+        scene.add(roots);
+        roots.visible = false;
+        runtimes.push(buildRuntime(def, roots, i === 0));
+        if (i === 0) {
+            applyRuntime(0);
+            progress = loadProgress();
+            enterPick();
+        }
+        await task.wait();
+    }
+    bootReady = true;
+    if (pendingStep !== 0) {
+        const step = pendingStep;
+        pendingStep = 0;
+        selectDino(step);
+    }
+    if (pendingPlay) {
+        pendingPlay = false;
+        if (mode === "pick") {
+            startBuild();
+        }
+    }
+}
+
 function init(): void {
     restQuat
         .setFromAxisAngle(UP, DRIVER_REST.yaw)
@@ -491,7 +533,7 @@ function init(): void {
         .setFromAxisAngle(UP, WRENCH_REST.yaw)
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2));
 
-    // One model per shelf entry (asset paths must be literals at setup time).
+    // One model per shelf entry (asset paths must be literals at setup time; Clay preloads them before the script runs).
     const trikeModel = assets.gltf("assets/models/dino.glb");
     const trexModel = assets.gltf("assets/models/trex.glb");
     const brachioModel = assets.gltf("assets/models/brachio.glb");
@@ -501,21 +543,8 @@ function init(): void {
     const megaModel = assets.gltf("assets/models/megalodon.glb");
     const ankyModel = assets.gltf("assets/models/anky.glb");
     const paraModel = assets.gltf("assets/models/para.glb");
-    const rootsList: Object3D[] = [trikeModel.scene, trexModel.scene, brachioModel.scene, stegModel.scene, pteroModel.scene, sarcModel.scene, megaModel.scene, ankyModel.scene, paraModel.scene];
-
-    for (let i = 0; i < DINOS.length; i++) {
-        const def = DINOS[i];
-        const roots = rootsList[i];
-        if (def === undefined || roots === undefined) {
-            continue;
-        }
-        scene.add(roots);
-        roots.visible = false;
-        runtimes.push(buildRuntime(def, roots, i === 0));
-    }
-    applyRuntime(0);
-    progress = loadProgress();
-    enterPick();
+    bootAssets = [trikeModel.scene, trexModel.scene, brachioModel.scene, stegModel.scene, pteroModel.scene, sarcModel.scene, megaModel.scene, ankyModel.scene, paraModel.scene];
+    bootRuntimes();
 }
 
 // ---------- projection helpers ----------
@@ -1487,6 +1516,10 @@ function updateIdle(dt: number): void {
 export function resetProgress(): void {
     progress = { built: [], stickers: 0 };
     saveProgress();
+    if (!bootReady) {
+        refreshSticker();
+        return;
+    }
     if (mode === "habitat") {
         refreshSticker();
         return;
@@ -1520,6 +1553,9 @@ export function debugSetBuilt(ids: DinoId[]): void {
     progress = { built: list, stickers: list.length };
     saveProgress();
     refreshSticker();
+    if (!bootReady) {
+        return;
+    }
     if (mode === "pick" || mode === "built" || mode === "album") {
         if (mode === "album") {
             refreshAlbum();
@@ -1561,6 +1597,19 @@ export function debugState(): DebugSnapshot {
 
 // ---------- main update ----------
 export function update(dt: number): void {
+    if (!bootReady) {
+        return;
+    }
+    if (habitatPending) {
+        if (isWorldBuilt()) {
+            habitatPending = false;
+            if (mode === "pick" || mode === "built") {
+                openHabitat();
+            }
+        } else if (mode !== "pick" && mode !== "built") {
+            habitatPending = false;
+        }
+    }
     if (mode === "habitat") {
         habUpdate(dt);
         return;
@@ -1584,9 +1633,15 @@ export function update(dt: number): void {
 }
 
 uiActions.play = () => {
-    if (mode === "pick") {
-        startBuild();
+    if (mode !== "pick") {
+        return;
     }
+    if (!bootReady) {
+        pendingPlay = true;
+        return;
+    }
+    habitatPending = false;
+    startBuild();
 };
 uiActions.home = () => {
     if (mode === "build" || mode === "takeapart") {
@@ -1608,6 +1663,10 @@ function selectDino(step: number): void {
     if (mode !== "pick") {
         return;
     }
+    if (!bootReady) {
+        pendingStep += step;
+        return;
+    }
     const n = DINOS.length;
     const next = ((active + step) % n + n) % n;
     if (next === active) {
@@ -1619,15 +1678,29 @@ function selectDino(step: number): void {
 }
 uiActions.prev = () => selectDino(-1);
 uiActions.next = () => selectDino(1);
-uiActions.habitat = () => {
-    if (mode !== "pick" && mode !== "built") {
-        return;
-    }
+let habitatPending = false;
+
+function openHabitat(): void {
     if (enterHabitat(builtIds())) {
         mode = "habitat";
         uiSetMode("habitat");
         sfx("whoosh", 0.55, 1.15);
     }
+}
+uiActions.habitat = () => {
+    if (!bootReady || (mode !== "pick" && mode !== "built")) {
+        return;
+    }
+    if (!isWorldBuilt()) {
+        // First visit: grow the scenery over the next frames, then walk in (see update()).
+        if (!habitatPending) {
+            habitatPending = true;
+            sfx("click", 0.75, 1.2);
+            buildWorldScenery();
+        }
+        return;
+    }
+    openHabitat();
 };
 uiActions.habHome = () => {
     if (mode !== "habitat") {

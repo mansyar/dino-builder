@@ -39,7 +39,6 @@ export default async function render(page: Page): Promise<void> {
     debugSetBuilt(["trex"]);
     await page.step(8);
     await expect(page.locator(".btn-habitat")).toBeVisible();
-    const resources = renderer.info.native.resources;
 
     // ---------- enter: only the built dino lives in the habitat ----------
     await page.locator(".btn-habitat").click({ steps: 4 });
@@ -139,7 +138,9 @@ export default async function render(page: Page): Promise<void> {
     await page.step(30);
     expect(debugState().mode).toBe("pick");
     expect(habDebug().active).toBeFalsy();
-    expect(renderer.info.native.resources).toBe(resources);
+    // The habitat scenery is built once on the first visit (spread over frames to stay mobile-friendly);
+    // after that first visit every further enter/exit round trip must leave the resource count unchanged.
+    const resources = renderer.info.native.resources;
 
     // ---------- round trips + saved discoveries ----------
     await page.locator(".btn-habitat").click({ steps: 3 });

@@ -1,6 +1,6 @@
 // Habitat soundscape: every creature voice, footstep, splash and the wind / underwater loops are
-// synthesized once at startup (no audio files), matching the toy-game audio style.
-import { AudioBuffer, audio } from "clay";
+// synthesized after startup in small per-frame chunks (no audio files), matching the toy-game audio style.
+import { AudioBuffer, audio, task } from "clay";
 import { Audio, AudioListener, Vector3 } from "three";
 import type { DinoId } from "../game/config";
 
@@ -11,13 +11,20 @@ const TAU = Math.PI * 2;
 
 type Sample = (t: number) => number;
 
-function synth(duration: number, sample: Sample): AudioBuffer {
+/** Samples rendered per frame while filling a clip: short enough for slow phones, long enough to finish quickly. */
+const CHUNK = 4000;
+
+async function synthAsync(duration: number, sample: Sample): Promise<AudioBuffer> {
     const length = Math.max(1, Math.ceil(duration * rate));
     const buffer = ctx.createBuffer(1, length, rate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-        const value = sample(i / rate);
-        data[i] = value > 1 ? 1 : value < -1 ? -1 : value;
+    for (let start = 0; start < length; start += CHUNK) {
+        const end = Math.min(length, start + CHUNK);
+        for (let i = start; i < end; i++) {
+            const value = sample(i / rate);
+            data[i] = value > 1 ? 1 : value < -1 ? -1 : value;
+        }
+        await task.wait();
     }
     return buffer;
 }
@@ -28,9 +35,9 @@ function noise(): number {
     return noiseSeed / 1073741824 - 1;
 }
 
-function makeCall(dur: number, f0: number, f1: number, vib: number, wobble: number, bright: number, breath: number): AudioBuffer {
+function makeCall(dur: number, f0: number, f1: number, vib: number, wobble: number, bright: number, breath: number): Promise<AudioBuffer> {
     let phase = 0;
-    return synth(dur, (t) => {
+    return synthAsync(dur, (t) => {
         const u = t / dur;
         const f = f0 + (f1 - f0) * u + Math.sin(t * vib * TAU) * wobble;
         phase += (TAU * f) / rate;
@@ -40,84 +47,12 @@ function makeCall(dur: number, f0: number, f1: number, vib: number, wobble: numb
     });
 }
 
-const step = synth(0.1, (t) => Math.sin(TAU * (92 * t - 130 * t * t)) * Math.exp(-t * 30) * 0.85 + noise() * 0.16 * Math.exp(-t * 55));
-const hop = synth(0.28, (t) => {
-    const f = 240 + 620 * t;
-    return Math.sin(TAU * f * t) * Math.exp(-t * 9) * 0.62 + Math.sin(TAU * f * 2 * t) * Math.exp(-t * 16) * 0.14;
-});
-const splash = synth(0.5, (t) => {
-    return noise() * Math.exp(-t * 7.5) * 0.42 + Math.sin(TAU * (180 * t + 260 * t * t)) * Math.exp(-t * 11) * 0.3;
-});
-const bubble = synth(0.16, (t) => {
-    const f = 480 + 1900 * t;
-    return Math.sin(TAU * f * t) * Math.exp(-t * 20) * 0.6;
-});
-const chime = synth(0.85, (t) => {
-    const freqs: number[] = [880, 1174.7, 1568];
-    let sum = 0;
-    for (let i = 0; i < freqs.length; i++) {
-        const t0 = i * 0.065;
-        if (t >= t0) {
-            const d = t - t0;
-            const f = freqs[i] ?? 880;
-            sum += (Math.sin(TAU * f * d) + 0.25 * Math.sin(TAU * 2 * f * d) * Math.exp(-d * 9)) * Math.exp(-d * 6.5) * 0.3;
-        }
-    }
-    return sum;
-});
-const discover = synth(1.0, (t) => {
-    const freqs: number[] = [659.3, 880, 1174.7, 1568];
-    let sum = 0;
-    for (let i = 0; i < freqs.length; i++) {
-        const t0 = i * 0.085;
-        if (t >= t0) {
-            const d = t - t0;
-            const f = freqs[i] ?? 659;
-            sum += (Math.sin(TAU * f * d) + 0.3 * Math.sin(TAU * 2 * f * d) * Math.exp(-d * 7)) * Math.exp(-d * 3.8) * 0.3;
-        }
-    }
-    return sum;
-});
-
-// Camera shutter: two soft clicks and a tiny spring chirp.
-const photo = synth(0.24, (t) => {
-    const clickA = Math.exp(-t * 170) * 0.85;
-    const t2 = t - 0.075;
-    const clickB = t2 > 0 ? Math.exp(-t2 * 130) * 0.7 : 0;
-    const chirp = t2 > 0 ? Math.sin(TAU * (1500 + 900 * Math.min(0.09, t2)) * t2) * Math.exp(-t2 * 26) * 0.24 : 0;
-    return noise() * (clickA + clickB) * 0.55 + clickA * 0.22 + chirp;
-});
-
-const calls: Record<string, AudioBuffer> = {
-    trike: makeCall(0.52, 152, 118, 22, 10, 0.85, 0.05),
-    trex: makeCall(0.72, 215, 138, 27, 16, 1.15, 0.08),
-    brachio: makeCall(0.95, 98, 130, 9, 6, 0.55, 0.02),
-    steg: makeCall(0.44, 330, 250, 30, 14, 0.9, 0.04),
-    ptero: makeCall(0.36, 920, 560, 52, 60, 0.7, 0.24),
-    sarc: makeCall(0.44, 122, 78, 20, 12, 0.95, 0.3),
-    mega: makeCall(0.62, 130, 98, 14, 18, 0.8, 0.06),
-    anky: makeCall(0.5, 176, 132, 24, 12, 0.85, 0.06),
-    para: makeCall(0.72, 250, 180, 17, 9, 1.0, 0.03),
-};
-
-const clips: Record<string, AudioBuffer> = {
-    step: step,
-    hop: hop,
-    splash: splash,
-    bubble: bubble,
-    chime: chime,
-    discover: discover,
-    photo: photo,
-};
-
-/** Makes a lazy, gentle outdoor soundscape loop (wind + bird chirps). */
-function makeAmbient(): AudioBuffer {
+/** Lazy, gentle outdoor soundscape loop (wind + bird chirps). */
+function makeAmbient(): Promise<AudioBuffer> {
     const dur = 8;
     const chirps: number[][] = [[0.6, 2800, 0.16], [1.1, 3180, 0.12], [2.9, 2500, 0.18], [3.35, 2900, 0.13], [4.9, 3050, 0.15], [5.3, 2700, 0.12], [6.7, 3200, 0.17]];
     let lp = 0;
-    let ci = 0;
-    let cPhase = 0;
-    return synth(dur, (t) => {
+    return synthAsync(dur, (t) => {
         lp = lp * 0.94 + noise() * 0.06;
         const wind = lp * 0.55 * (0.65 + 0.35 * Math.sin(TAU * 0.13 * t + 0.7));
         let birds = 0;
@@ -138,28 +73,118 @@ function makeAmbient(): AudioBuffer {
     });
 }
 
-function makeUnderwater(): AudioBuffer {
+function makeUnderwater(): Promise<AudioBuffer> {
     let lp = 0;
-    return synth(4, (t) => {
+    return synthAsync(4, (t) => {
         lp = lp * 0.975 + noise() * 0.025;
         const hum = Math.sin(TAU * 62 * t) * 0.2 + Math.sin(TAU * 93 * t + 0.4) * 0.1;
         return hum * (0.8 + 0.2 * Math.sin(TAU * 0.4 * t)) + lp * 0.6;
     });
 }
 
-const windLoop = new Audio(listener).setBuffer(makeAmbient()).setLoop(true).setVolume(0);
-const underLoop = new Audio(listener).setBuffer(makeUnderwater()).setLoop(true).setVolume(0);
+let clips: Record<string, AudioBuffer> = {};
+let calls: Record<string, AudioBuffer> = {};
+let windLoop: Audio | undefined = undefined;
+let underLoop: Audio | undefined = undefined;
+let built = false;
 let loopsStarted = false;
+let ambActive = false;
+let ambUnder = false;
 
-/** Starts / mixes the ambience loops (wind above water, muffled hum below). */
-export function habAmbience(underwater: boolean, active: boolean): void {
-    if (active && !loopsStarted) {
-        loopsStarted = true;
-        windLoop.play();
-        underLoop.play();
+function applyAmbience(): void {
+    const w = windLoop;
+    const u = underLoop;
+    if (w === undefined || u === undefined) {
+        return;
     }
-    windLoop.setVolume(active ? (underwater ? 0.05 : 0.3) : 0);
-    underLoop.setVolume(active && underwater ? 0.32 : 0);
+    if (ambActive && !loopsStarted) {
+        loopsStarted = true;
+        w.play();
+        u.play();
+    }
+    w.setVolume(ambActive ? (ambUnder ? 0.05 : 0.3) : 0);
+    u.setVolume(ambActive && ambUnder ? 0.32 : 0);
+}
+
+/** Synthesizes every habitat clip and both ambience loops once. Called by the boot scheduler after setup. */
+export async function buildHabAudio(): Promise<void> {
+    if (built) {
+        return;
+    }
+    built = true;
+    const c: Record<string, AudioBuffer> = {};
+    c.step = await synthAsync(0.1, (t) => Math.sin(TAU * (92 * t - 130 * t * t)) * Math.exp(-t * 30) * 0.85 + noise() * 0.16 * Math.exp(-t * 55));
+    c.hop = await synthAsync(0.28, (t) => {
+        const f = 240 + 620 * t;
+        return Math.sin(TAU * f * t) * Math.exp(-t * 9) * 0.62 + Math.sin(TAU * f * 2 * t) * Math.exp(-t * 16) * 0.14;
+    });
+    c.splash = await synthAsync(0.5, (t) => {
+        return noise() * Math.exp(-t * 7.5) * 0.42 + Math.sin(TAU * (180 * t + 260 * t * t)) * Math.exp(-t * 11) * 0.3;
+    });
+    c.bubble = await synthAsync(0.16, (t) => {
+        const f = 480 + 1900 * t;
+        return Math.sin(TAU * f * t) * Math.exp(-t * 20) * 0.6;
+    });
+    c.chime = await synthAsync(0.85, (t) => {
+        const freqs: number[] = [880, 1174.7, 1568];
+        let sum = 0;
+        for (let i = 0; i < freqs.length; i++) {
+            const t0 = i * 0.065;
+            if (t >= t0) {
+                const d = t - t0;
+                const f = freqs[i] ?? 880;
+                sum += (Math.sin(TAU * f * d) + 0.25 * Math.sin(TAU * 2 * f * d) * Math.exp(-d * 9)) * Math.exp(-d * 6.5) * 0.3;
+            }
+        }
+        return sum;
+    });
+    c.discover = await synthAsync(1.0, (t) => {
+        const freqs: number[] = [659.3, 880, 1174.7, 1568];
+        let sum = 0;
+        for (let i = 0; i < freqs.length; i++) {
+            const t0 = i * 0.085;
+            if (t >= t0) {
+                const d = t - t0;
+                const f = freqs[i] ?? 659;
+                sum += (Math.sin(TAU * f * d) + 0.3 * Math.sin(TAU * 2 * f * d) * Math.exp(-d * 7)) * Math.exp(-d * 3.8) * 0.3;
+            }
+        }
+        return sum;
+    });
+    // Camera shutter: two soft clicks and a tiny spring chirp.
+    c.photo = await synthAsync(0.24, (t) => {
+        const clickA = Math.exp(-t * 170) * 0.85;
+        const t2 = t - 0.075;
+        const clickB = t2 > 0 ? Math.exp(-t2 * 130) * 0.7 : 0;
+        const chirp = t2 > 0 ? Math.sin(TAU * (1500 + 900 * Math.min(0.09, t2)) * t2) * Math.exp(-t2 * 26) * 0.24 : 0;
+        return noise() * (clickA + clickB) * 0.55 + clickA * 0.22 + chirp;
+    });
+    clips = c;
+
+    const cl: Record<string, AudioBuffer> = {};
+    cl.trike = await makeCall(0.52, 152, 118, 22, 10, 0.85, 0.05);
+    cl.trex = await makeCall(0.72, 215, 138, 27, 16, 1.15, 0.08);
+    cl.brachio = await makeCall(0.95, 98, 130, 9, 6, 0.55, 0.02);
+    cl.steg = await makeCall(0.44, 330, 250, 30, 14, 0.9, 0.04);
+    cl.ptero = await makeCall(0.36, 920, 560, 52, 60, 0.7, 0.24);
+    cl.sarc = await makeCall(0.44, 122, 78, 20, 12, 0.95, 0.3);
+    cl.mega = await makeCall(0.62, 130, 98, 14, 18, 0.8, 0.06);
+    cl.anky = await makeCall(0.5, 176, 132, 24, 12, 0.85, 0.06);
+    cl.para = await makeCall(0.72, 250, 180, 17, 9, 1.0, 0.03);
+    calls = cl;
+
+    const wind = await makeAmbient();
+    const under = await makeUnderwater();
+    windLoop = new Audio(listener).setBuffer(wind).setLoop(true).setVolume(0);
+    underLoop = new Audio(listener).setBuffer(under).setLoop(true).setVolume(0);
+    applyAmbience();
+}
+
+/** Starts / mixes the ambience loops (wind above water, muffled hum below). Safe before the clips finish building. */
+export function habAmbience(underwater: boolean, active: boolean): void {
+    ambUnder = underwater;
+    ambActive = active;
+    applyAmbience();
 }
 
 function play(name: string, volume: number, pitch: number, x: number, y: number, z: number, positional: boolean): void {

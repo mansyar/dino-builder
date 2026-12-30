@@ -72,6 +72,7 @@ for (let i = 0; i < RING_POOL; i++) {
     rings.push({ mesh: mesh, mat: mat, life: 0, maxLife: 0.42, maxScale: 2.3 });
 }
 
+
 let cursor = 0;
 let ringCursor = 0;
 

@@ -27,6 +27,7 @@ import {
     renderer,
     scene,
     Sky,
+    task,
 } from "clay";
 import {
     BUBBLE_SPOTS,
@@ -212,9 +213,10 @@ function kindCastsShadow(kind: string): boolean {
 
 const natureAsset = assets.gltf("assets/models/nature.glb");
 
-function buildProps(): void {
+async function buildPropsAsync(): Promise<void> {
     const protoRoot = natureAsset.scene;
     const protoCache = new Map<string, Object3D>();
+    let placed = 0;
     for (const spot of PROPS) {
         let proto = protoCache.get(spot.kind);
         if (proto === undefined) {
@@ -247,6 +249,10 @@ function buildProps(): void {
         } else if (spot.kind === "Seaweed") {
             kelps.push({ obj: inst, baseRy: spot.ry, phase: spot.x * 0.7 + spot.z * 0.5 });
         }
+        placed++;
+        if (placed % 24 === 0) {
+            await task.wait();
+        }
     }
 
     // Fluttering colorful butterflies around the meadow flower clusters
@@ -269,6 +275,9 @@ function buildProps(): void {
                 speed: 0.65 + (i % 4) * 0.16,
                 flap: 11.5 + (i % 3) * 1.8,
             });
+            if (i % 4 === 3) {
+                await task.wait();
+            }
         }
     }
 }
@@ -364,9 +373,31 @@ export function spawnRipple(x: number, z: number, maxScale: number = 2.8): void 
     r.mat.opacity = 0.62;
 }
 
-habRoot.add(buildTerrain());
-habRoot.add(buildWater());
-buildProps();
+let worldBuilt = false;
+let worldBuilding = false;
+
+/** True once the habitat terrain, water and props are all in the scene. */
+export function isWorldBuilt(): boolean {
+    return worldBuilt;
+}
+
+/**
+ * Builds the habitat scenery a few pieces per frame, so opening the habitat never blocks a phone frame
+ * and the top-level setup stays inside Clay's two-second script budget.
+ */
+export async function buildWorldScenery(): Promise<void> {
+    if (worldBuilt || worldBuilding) {
+        return;
+    }
+    worldBuilding = true;
+    await task.wait();
+    habRoot.add(buildTerrain());
+    await task.wait();
+    habRoot.add(buildWater());
+    await task.wait();
+    await buildPropsAsync();
+    worldBuilt = true;
+}
 
 // ---- queries for the player & creatures --------------------------------------------------
 export type Point2 = { x: number; z: number };
@@ -405,6 +436,9 @@ export function resolveCollisions(x: number, z: number, radius: number): Point2 
 let clock = 0;
 
 export function updateWorld(dt: number, camX: number, camZ: number): void {
+    if (!worldBuilt) {
+        return;
+    }
     clock += dt;
     terrainUniforms.uTime.value = clock;
     waterUniforms.uTime.value = clock;
