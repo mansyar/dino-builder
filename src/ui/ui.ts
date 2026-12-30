@@ -5,6 +5,9 @@ import type { Mode } from "../game/config";
 import { albumActions, buildAlbum, renderAlbum } from "./album";
 import type { AlbumData } from "./album";
 import "./ui.css";
+import { trace } from "../boot-trace";
+
+trace("mod ui start");
 
 export const uiActions = {
     play: (): void => {},
@@ -199,6 +202,7 @@ buildAlbum(hud);
 albumActions.close = () => uiActions.albumClose();
 albumActions.prev = () => uiActions.albumPrev();
 albumActions.next = () => uiActions.albumNext();
+trace("ui-album-built");
 
 // ---- camera shutter (habitat photo mode) + flash ----
 const flashEl = make("div", "hab-flash", hud);
@@ -345,6 +349,7 @@ for (let i = 0; i < DOTS; i++) {
     ringDots.push(dot);
 }
 
+trace("mod ui end");
 let roarOn = false;
 let popOn = false;
 

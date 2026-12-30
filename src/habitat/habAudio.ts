@@ -3,6 +3,9 @@
 import { AudioBuffer, audio, task } from "clay";
 import { Audio, AudioListener, Vector3 } from "three";
 import type { DinoId } from "../game/config";
+import { trace } from "../boot-trace";
+
+trace("mod habAudio start");
 
 const listener = new AudioListener();
 const ctx = listener.context;
@@ -24,6 +27,7 @@ async function synthAsync(duration: number, sample: Sample): Promise<AudioBuffer
             const value = sample(i / rate);
             data[i] = value > 1 ? 1 : value < -1 ? -1 : value;
         }
+        trace("h-" + start);
         await task.wait();
     }
     return buffer;
@@ -112,6 +116,7 @@ export async function buildHabAudio(): Promise<void> {
         return;
     }
     built = true;
+    trace("hAudio-start");
     const c: Record<string, AudioBuffer> = {};
     c.step = await synthAsync(0.1, (t) => Math.sin(TAU * (92 * t - 130 * t * t)) * Math.exp(-t * 30) * 0.85 + noise() * 0.16 * Math.exp(-t * 55));
     c.hop = await synthAsync(0.28, (t) => {
@@ -172,12 +177,14 @@ export async function buildHabAudio(): Promise<void> {
     cl.anky = await makeCall(0.5, 176, 132, 24, 12, 0.85, 0.06);
     cl.para = await makeCall(0.72, 250, 180, 17, 9, 1.0, 0.03);
     calls = cl;
+    trace("hAudio-calls-done");
 
     const wind = await makeAmbient();
     const under = await makeUnderwater();
     windLoop = new Audio(listener).setBuffer(wind).setLoop(true).setVolume(0);
     underLoop = new Audio(listener).setBuffer(under).setLoop(true).setVolume(0);
     applyAmbience();
+    trace("hAudio-end");
 }
 
 /** Starts / mixes the ambience loops (wind above water, muffled hum below). Safe before the clips finish building. */

@@ -16,5 +16,6 @@
   "gameId": "dino-builder-db97d3edd2fe",
   "version": "1.1.1",
   "title": "Dino Builder",
-  "bundleId": "com.mansyar.dinobuilder"
+  "bundleId": "com.mansyar.dinobuilder",
+  "network": { "httpHosts": [{ "host": "10.0.2.2", "ports": [8765] }] }
 }

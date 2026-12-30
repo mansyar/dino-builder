@@ -45,6 +45,9 @@ import {
     showRing,
     uiActions,
 } from "../ui/ui";
+import { trace } from "../boot-trace";
+
+trace("mod game start");
 
 export type PartState = "tray" | "drag" | "return" | "snap" | "placed" | "pop";
 export type ScrewState = "blocked" | "loose" | "tight";
@@ -491,7 +494,9 @@ function applyRuntime(index: number): void {
 }
 
 async function bootRuntimes(): Promise<void> {
+    trace("rt-boot-enter");
     await task.wait();
+    trace("rt-boot-wake");
     for (let i = 0; i < DINOS.length; i++) {
         const def = DINOS[i];
         const assetScene = bootAssets[i];
@@ -499,18 +504,23 @@ async function bootRuntimes(): Promise<void> {
             continue;
         }
         // The playroom works on a copy, so the loaded asset scenes stay pristine for the habitat creatures.
+        trace("rt-clone-start-" + i);
         const roots = assetScene.clone(true);
         scene.add(roots);
         roots.visible = false;
+        trace("rt-clone-done-" + i);
         runtimes.push(buildRuntime(def, roots, i === 0));
+        trace("rt-built-" + i);
         if (i === 0) {
             applyRuntime(0);
             progress = loadProgress();
             enterPick();
+            trace("rt-first-pick");
         }
         await task.wait();
     }
     bootReady = true;
+    trace("rt-all-ready");
     if (pendingStep !== 0) {
         const step = pendingStep;
         pendingStep = 0;
@@ -544,7 +554,9 @@ function init(): void {
     const ankyModel = assets.gltf("assets/models/anky.glb");
     const paraModel = assets.gltf("assets/models/para.glb");
     bootAssets = [trikeModel.scene, trexModel.scene, brachioModel.scene, stegModel.scene, pteroModel.scene, sarcModel.scene, megaModel.scene, ankyModel.scene, paraModel.scene];
+    trace("init-before-bootRuntimes");
     bootRuntimes();
+    trace("init-after-bootRuntimes");
 }
 
 // ---------- projection helpers ----------
@@ -629,6 +641,7 @@ function parkDriver(visible: boolean): void {
 }
 
 function enterPick(): void {
+    trace("enterPick-start");
     for (const p of parts) {
         rig.add(p.node);
         p.state = "placed";
@@ -663,6 +676,7 @@ function enterPick(): void {
     refreshPips();
     idleT = 0;
     pickPop = 0;
+    trace("enterPick-end");
 }
 
 function startBuild(): void {
@@ -1596,7 +1610,18 @@ export function debugState(): DebugSnapshot {
 }
 
 // ---------- main update ----------
+let updN = 0;
 export function update(dt: number): void {
+    if (updN < 24) {
+        trace("u" + updN + "-in");
+        updateGame(dt);
+        trace("u" + updN + "-out");
+        updN += 1;
+    } else {
+        updateGame(dt);
+    }
+}
+function updateGame(dt: number): void {
     if (!bootReady) {
         return;
     }
@@ -1749,4 +1774,6 @@ uiActions.turn = () => {
     beginSpin(true);
 };
 
+trace("game-top-before-init");
 init();
+trace("game-top-after-init");

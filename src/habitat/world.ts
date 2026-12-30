@@ -50,6 +50,9 @@ import terrainVert from "./terrain.vert.glsl";
 import terrainFrag from "./terrain.frag.glsl";
 import waterVert from "./water.vert.glsl";
 import waterFrag from "./water.frag.glsl";
+import { trace } from "../boot-trace";
+
+trace("mod world start");
 
 export const habRoot = new Group();
 habRoot.visible = false;
@@ -372,6 +375,8 @@ export function spawnRipple(x: number, z: number, maxScale: number = 2.8): void 
     r.life = r.max;
     r.mat.opacity = 0.62;
 }
+
+trace("mod world end");
 
 let worldBuilt = false;
 let worldBuilding = false;

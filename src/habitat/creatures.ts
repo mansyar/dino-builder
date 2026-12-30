@@ -30,6 +30,9 @@ import {
     yawToFace,
 } from "./ground";
 import { habRoot, resolveCollisions, spawnRipple } from "./world";
+import { trace } from "../boot-trace";
+
+trace("mod creatures start");
 
 // Clean prototypes captured before the playroom mutates the GLB scenes (parts get re-parented
 // while building / taking apart), so habitat clones are always complete assembled toys.
@@ -42,6 +45,7 @@ const sarcAsset = assets.gltf("assets/models/sarcosuchus.glb");
 const megaAsset = assets.gltf("assets/models/megalodon.glb");
 const ankyAsset = assets.gltf("assets/models/anky.glb");
 const paraAsset = assets.gltf("assets/models/para.glb");
+trace("creatures-assets-done");
 
 // The playroom works on its own copy of every dino GLB, so these loaded scenes stay pristine prototypes.
 // Cloning one per creature is spread over frames in updateCreatures (see pendingSpawns).

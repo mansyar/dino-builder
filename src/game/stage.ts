@@ -23,6 +23,9 @@ import {
 import { assets, renderer, scene, Sky } from "clay";
 import sunbeamVert from "./sunbeam.vert.glsl";
 import sunbeamFrag from "./sunbeam.frag.glsl";
+import { trace } from "../boot-trace";
+
+trace("mod stage start");
 
 export type Pose = { px: number; py: number; pz: number; tx: number; ty: number; tz: number };
 
@@ -44,6 +47,7 @@ renderer.bloom.enabled = true;
 renderer.bloom.threshold = 1.18;
 renderer.bloom.strength = 0.18;
 renderer.bloom.radius = 0.28;
+trace("stage-renderer-set");
 
 scene.background = new Color(0xe4f0f5);
 scene.fog = new Fog(0xe4f0f5, 19, 44);
@@ -81,6 +85,7 @@ fill.position.set(3.8, 3.2, 6.0);
 
 scene.environment = new Sky({ sunPosition: new Vector3(-4.2, 8.8, 6.2) });
 scene.environmentIntensity = 0.04;
+trace("stage-sky-set");
 
 function setupColorTex(tex: Texture, repeatX: number = 1, repeatY: number = 1, tile: boolean = false): Texture {
     tex.colorSpace = SRGBColorSpace;
@@ -172,6 +177,7 @@ const posterRTex = setupColorTex(assets.texture("assets/textures/poster_rainbow.
 const toolPadTex = setupColorTex(assets.texture("assets/textures/toolpad.svg"));
 
 const stage = assets.gltf("assets/models/stage.glb");
+trace("stage-textures-loaded");
 
 stage.scene.traverse((o: Object3D) => {
     if (!(o instanceof Mesh)) {
@@ -201,6 +207,8 @@ stage.scene.traverse((o: Object3D) => {
         o.material = new MeshStandardMaterial({ map: toolPadTex, roughness: 0.45, metalness: 0.0 });
     }
 });
+
+trace("stage-glb-applied");
 
 // Subtle animated warm window sunbeam drifting softly across the playroom wall
 const sunbeamUniforms = { uTime: { value: 0 } };
@@ -248,6 +256,7 @@ export function isPlayroomVisible(): boolean {
 
 scene.add(camera);
 renderer.camera = camera;
+trace("mod stage end");
 
 const cur: Pose = { px: PICK_POSE.px, py: PICK_POSE.py, pz: PICK_POSE.pz, tx: PICK_POSE.tx, ty: PICK_POSE.ty, tz: PICK_POSE.tz };
 const goal: Pose = { px: PICK_POSE.px, py: PICK_POSE.py, pz: PICK_POSE.pz, tx: PICK_POSE.tx, ty: PICK_POSE.ty, tz: PICK_POSE.tz };
