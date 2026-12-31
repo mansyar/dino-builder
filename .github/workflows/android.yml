@@ -1,31 +1,26 @@
 name: Android APK
 
-# Builds a debug-signed ARM64 Android APK for Dino Builder on a GitHub-hosted
-# Apple Silicon (M1) macOS runner. Public repositories get these runners free.
+# Builds a signed ARM64 Android APK for Dino Builder on a GitHub-hosted Windows runner.
+# Clay 0.6.4 can build Android apps on Windows, Linux and macOS, so no scarce Apple Silicon
+# runner is needed: windows-latest runners are free for public repositories and start quickly.
 #
-# The Clay macOS CLI is downloaded with the repository secret CLAY_TOKEN.
-# Sign-in: the CLAY_CRED_B64 / CLAY_CRED_NAME credential secrets are tried first;
-# if the macOS CLI does not accept them, the job starts a Clay device sign-in,
-# posts the sign-in link as a temporary issue named ci-login-link-<run id>
-# (closed automatically when sign-in finishes, then deleted) and waits.
-# Clay's device sign-in finishes by redirecting the browser to a loopback
-# address on this runner (http://127.0.0.1:<port>/auth/complete?...). That
-# address is not reachable from the person's own browser, so the waiting step
-# also watches the login issue's comments: paste the redirect URL (the address
-# the browser ended on after signing in) as a comment on that issue and the
-# step delivers it to the local Clay listener.
-# The finished APK is attached to the run as the "DinoBuilder-android-apk-<runner>"
-# artifact (debug-signed, ARM64, Android 8+) and, for releases, uploaded to a
-# GitHub Release as a stable-named asset "Dino-Builder.apk" so one link always
-# gives the newest APK:  https://github.com/mansyar/dino-builder/releases/latest/download/Dino-Builder.apk
-# Release triggers: pushing a tag like v1.2.0, or running the workflow manually
-# and filling in the "release" input.
+# The Clay CLI for Windows (clay-windows-x64.zip) is downloaded from the engine asset API with the
+# repository secret CLAY_TOKEN. Sign-in reuses the local Clay Launcher credential: the workflow
+# writes the CLAY_CRED_B64 credential JSON into <LOCALAPPDATA>\Clay Launcher\credentials and the
+# temp CLAY_LAUNCHER_HOME under the name in CLAY_CRED_NAME (sha256 of the API URL + ".json").
+#
+# The finished APK is attached to the run as the "DinoBuilder-android-apk-windows" artifact and,
+# for releases, uploaded to a GitHub Release as a stable-named asset "Dino-Builder.apk" so one
+# link always gives the newest APK:
+#   https://github.com/mansyar/dino-builder/releases/latest/download/Dino-Builder.apk
+# Release triggers: pushing a tag like v1.3.0, or running the workflow manually and filling in the
+# "release" input.
 
 on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Also publish a GitHub Release with this tag (e.g. v1.2.0). Leave empty to only upload the workflow artifact."
+        description: "Also publish a GitHub Release with this tag (e.g. v1.3.0). Leave empty to only upload the workflow artifact."
         required: false
         default: ""
   push:
@@ -34,7 +29,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: android-apk
@@ -42,16 +36,9 @@ concurrency:
 
 jobs:
   apk:
-    name: Build APK (${{ matrix.os }})
-    # GitHub-hosted Apple Silicon runners are in high demand and a queued job
-    # is dropped when no runner frees up within ~15 minutes, so try two arm64
-    # runner labels at once; whichever gets a runner first produces the APK.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    name: Build APK (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
     env:
       CLAY_VERSION: "0.6.4"
     steps:
@@ -64,120 +51,75 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Clay (macOS arm64)
+      - name: Install Clay (Windows x64)
+        shell: pwsh
         env:
           CLAY_TOKEN: ${{ secrets.CLAY_TOKEN }}
         run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/clay"
-          mkdir -p "$dir"
-          curl -fsSL -H "Authorization: Bearer $CLAY_TOKEN" \
-            -o "$dir/clay-macos-arm64.zip" \
-            "https://api.clayengine.com/v1/engine/assets/v${CLAY_VERSION}/clay-macos-arm64.zip"
-          unzip -q -o "$dir/clay-macos-arm64.zip" -d "$dir"
-          chmod +x "$dir/Clay Engine.app/Contents/MacOS/clay" "$dir/Clay Engine.app/Contents/MacOS/clay-player"
-          echo "$dir" >> "$GITHUB_PATH"
-          "$dir/clay" --version
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:RUNNER_TEMP "clay"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $zip = Join-Path $env:RUNNER_TEMP "clay-windows-x64.zip"
+          Invoke-WebRequest -Uri "https://api.clayengine.com/v1/engine/assets/v$env:CLAY_VERSION/clay-windows-x64.zip" -Headers @{ Authorization = "Bearer $env:CLAY_TOKEN" } -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          Remove-Item -Force $zip
+          $exe = Get-ChildItem -Path $dir -Recurse -Filter "clay.exe" | Select-Object -First 1
+          if (-not $exe) { throw "clay.exe was not found in clay-windows-x64.zip" }
+          $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding ascii
+          & $exe.FullName --version
 
       - name: Sign in to Clay
+        shell: pwsh
         env:
           CLAY_CRED_NAME: ${{ secrets.CLAY_CRED_NAME }}
           CLAY_CRED_B64: ${{ secrets.CLAY_CRED_B64 }}
-          GH_TOKEN: ${{ github.token }}
         run: |
-          set -uo pipefail
-          if [ -z "${CLAY_CRED_B64:-}" ] || [ -z "${CLAY_CRED_NAME:-}" ]; then
-            echo "::error::Missing CLAY_CRED_B64 / CLAY_CRED_NAME repository secrets."
-            exit 1
-          fi
-          # Credential files are named <sha256(service URL)>.json — make sure the ".json" suffix is there.
-          case "$CLAY_CRED_NAME" in
-            *.json) ;;
-            *) CLAY_CRED_NAME="$CLAY_CRED_NAME.json" ;;
-          esac
-          cred="$RUNNER_TEMP/clay-cred.json"
-          printf '%s' "$CLAY_CRED_B64" | base64 --decode > "$cred"
-          chmod 600 "$cred"
-          seed() { mkdir -p "$1" && cp "$cred" "$1/$CLAY_CRED_NAME" && chmod 600 "$1/$CLAY_CRED_NAME"; }
-          # Credentials-folder layouts the desktop launcher uses, in every spot the CLI may read.
-          seed "$RUNNER_TEMP/clay-launcher/credentials"
-          seed "$HOME/Library/Application Support/Clay Launcher/credentials"
-          seed "$HOME/Library/Application Support/clay-launcher/credentials"
-          seed "$HOME/Library/Application Support/clay/credentials"
-          seed "$HOME/Library/Application Support/Clay/credentials"
-          if clay whoami 2>/dev/null; then
-            echo "Signed in with the stored Clay account."
-            exit 0
-          fi
-          if CLAY_LAUNCHER_HOME="$RUNNER_TEMP/clay-launcher" clay whoami 2>/dev/null; then
-            echo "CLAY_LAUNCHER_HOME=$RUNNER_TEMP/clay-launcher" >> "$GITHUB_ENV"
-            echo "Signed in with the stored Clay account (launcher home override)."
-            exit 0
-          fi
-          echo "The stored credential is not read by the macOS CLI; starting a device sign-in."
-          log="$RUNNER_TEMP/clay-login.log"
-          ( clay login --no-browser > "$log" 2>&1 & echo $! > "$RUNNER_TEMP/login.pid" )
-          url=""
-          for i in $(seq 1 30); do
-            url="$(grep -o 'https://auth\.clayengine\.com[^[:space:]]*' "$log" | head -n 1 || true)"
-            if [ -n "$url" ]; then break; fi
-            sleep 1
-          done
-          echo "Sign-in link: ${url:-<none>}"
-          issue=""
-          issue_num=""
-          if [ -n "$url" ]; then
-            printf 'Clay sign-in link for the Android APK build (run %s).\n\n1. Open this link in a browser and sign in with the Clay account:\n\n%s\n\n2. The browser then tries to open a `http://127.0.0.1:...` address that only works on the build machine and shows an error page. Copy that address from the address bar and paste it here as a comment on this issue.\n\nThis issue is closed automatically when sign-in finishes and then deleted.\n' "$GITHUB_RUN_ID" "$url" > "$RUNNER_TEMP/issue.md"
-            issue="$(gh issue create --repo "$GITHUB_REPOSITORY" --title "ci-login-link-$GITHUB_RUN_ID" --body-file "$RUNNER_TEMP/issue.md" || true)"
-            issue_num="$(printf '%s' "$issue" | grep -o '[0-9][0-9]*$' || true)"
-            echo "Login link issue: $issue (#$issue_num)"
-          fi
-          ok=0
-          delivered=0
-          for i in $(seq 1 160); do
-            if clay whoami > /dev/null 2>&1; then ok=1; break; fi
-            if [ "$delivered" = "0" ] && [ -n "$issue_num" ]; then
-              cb="$(gh api "repos/$GITHUB_REPOSITORY/issues/$issue_num/comments" --jq '.[].body' 2>/dev/null | grep -o 'http://127\.0\.0\.1:[0-9][0-9]*/auth/[^[:space:]]*' | head -n 1 || true)"
-              if [ -n "$cb" ]; then
-                echo "Delivering the pasted callback to the local Clay login listener."
-                curl -sS -m 10 -o /dev/null -w "callback HTTP %{http_code}\n" "$cb" || true
-                delivered=1
-                sleep 3
-                if clay whoami > /dev/null 2>&1; then ok=1; break; fi
-              fi
-            fi
-            if ! kill -0 "$(cat "$RUNNER_TEMP/login.pid")" 2>/dev/null; then
-              echo "clay login exited before sign-in finished:"; tail -n 5 "$log" || true; break
-            fi
-            sleep 6
-          done
-          if [ -n "$issue" ]; then
-            gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Sign-in finished." > /dev/null 2>&1 || true
-          fi
-          if [ "$ok" != "1" ]; then
-            echo "::error::Clay sign-in was not completed."; tail -n 5 "$log" || true; exit 1
-          fi
-          echo "Signed in."
-          clay whoami
-          echo "--- files in the launcher folders after sign-in ---"
-          find "$HOME/Library/Application Support/Clay Launcher" "$RUNNER_TEMP/clay-launcher" -maxdepth 4 -type f -exec ls -la {} \; 2>/dev/null | head -n 12
+          $ErrorActionPreference = "Stop"
+          if (-not $env:CLAY_CRED_B64 -or -not $env:CLAY_CRED_NAME) { throw "Missing CLAY_CRED_B64 / CLAY_CRED_NAME repository secrets." }
+          $name = $env:CLAY_CRED_NAME
+          if (-not $name.EndsWith(".json")) { $name = "$name.json" }
+          $cred = Join-Path $env:RUNNER_TEMP "clay-cred.json"
+          [IO.File]::WriteAllBytes($cred, [Convert]::FromBase64String($env:CLAY_CRED_B64))
+          # Credential files are named <sha256(service URL)>.json - make sure the ".json" suffix is there.
+          $launcherHome = Join-Path $env:RUNNER_TEMP "clay-launcher"
+          foreach ($base in @($launcherHome, (Join-Path $env:LOCALAPPDATA "Clay Launcher"))) {
+            $dir = Join-Path $base "credentials"
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Copy-Item -Path $cred -Destination (Join-Path $dir $name) -Force
+          }
+          & clay whoami
+          if ($LASTEXITCODE -eq 0) { "Signed in with the stored Clay account."; exit 0 }
+          "CLAY_LAUNCHER_HOME=$launcherHome" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          & clay whoami
+          if ($LASTEXITCODE -ne 0) { throw "Clay sign-in failed: the stored credential was not accepted." }
+          "Signed in with the stored Clay account (launcher home override)."
 
       - name: Install Android SDK packages
+        shell: pwsh
         run: |
-          set -euo pipefail
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
-          echo "Android SDK: $sdk"
-          sdkmanager="$(ls "$sdk"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1 || true)"
-          if [ -z "$sdkmanager" ]; then
-            echo "::error::sdkmanager not found under $sdk/cmdline-tools"; exit 1
-          fi
-          yes | "$sdkmanager" --licenses > /dev/null 2>&1 || true
-          "$sdkmanager" --install "platforms;android-36" "build-tools;36.0.0"
-          ls "$sdk/platforms" "$sdk/build-tools"
-          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          $ErrorActionPreference = "Stop"
+          $sdk = $env:ANDROID_HOME
+          if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+          if (-not $sdk) { $sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk" }
+          if (-not (Test-Path $sdk)) {
+            foreach ($cand in @("C:\Android\android-sdk", "C:\Program Files (x86)\Android\android-sdk", "C:\Program Files\Android\android-sdk")) {
+              if (Test-Path $cand) { $sdk = $cand; break }
+            }
+          }
+          if (-not (Test-Path $sdk)) { throw "Android SDK not found on the runner." }
+          $sm = Get-ChildItem -Path (Join-Path $sdk "cmdline-tools") -Recurse -Filter "sdkmanager.bat" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $sm) { throw "sdkmanager.bat not found under $sdk\cmdline-tools" }
+          # Accept any pending licenses, then install the exact platform/build-tools Clay 0.6.4 asks for.
+          (1..40 | ForEach-Object { "y" }) | & $sm.FullName --licenses 2>&1 | Out-Null
+          & $sm.FullName --install "platforms;android-36" "build-tools;36.0.0" 2>&1 | Select-Object -Last 25
+          if ($LASTEXITCODE -ne 0) { throw "sdkmanager failed to install Android packages." }
+          "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          "ANDROID_SDK_ROOT=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          Get-ChildItem (Join-Path $sdk "build-tools") | ForEach-Object { "build-tools " + $_.Name }
+          Get-ChildItem (Join-Path $sdk "platforms") | ForEach-Object { "platform " + $_.Name }
 
       - name: Build Android APK
+        shell: bash
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -190,25 +132,24 @@ jobs:
           clay build --target android
           raw_apk="$(ls dist/android/*.apk | head -n 1)"
           echo "Raw APK: $raw_apk"
-
           if [ -z "${ANDROID_KEYSTORE_B64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
             echo "::error::Missing persistent Android signing secrets."
             exit 1
           fi
-
+          if command -v python >/dev/null 2>&1; then PYTHON=python; else PYTHON=python3; fi
           ks="$RUNNER_TEMP/release.jks"
           printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$ks"
-          chmod 600 "$ks"
+          chmod 600 "$ks" 2>/dev/null || true
           KS_PATH="$ks" KS_PASS="$ANDROID_KEYSTORE_PASSWORD" KEY_PASS="$ANDROID_KEY_PASSWORD" \
             BUILD_TOOLS_VERSION="36.0.0" VERSION_CODE="$VERSION_CODE" \
-            python3 scripts/patch-apk.py "$raw_apk"
+            "$PYTHON" scripts/patch-apk.py "$raw_apk"
           rm -f "$ks"
           ls -la dist/android
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DinoBuilder-android-apk-${{ matrix.os }}
+          name: DinoBuilder-android-apk-windows
           path: dist/android/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -244,4 +185,5 @@ jobs:
             gh release create "$TAG" Dino-Builder.apk --repo "$GITHUB_REPOSITORY" \
               --title "Dino Builder ${TAG} - Android APK" --generate-notes
           fi
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '"\(.url) " + ([.assets[] | "\(.name) (\(.size) bytes)"] | join(", "))'
+          # The release API occasionally answers 500 right after upload; never fail the release for that.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '"\(.url) " + ([.assets[] | "\(.name) (\(.size) bytes)"] | join(", "))' || true
