@@ -1,4 +1,7 @@
-.hud { position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; font-family: sans-serif; z-index: 3; }
+/* Rounded kid-friendly UI font (Fredoka, SIL OFL — see assets/fonts/OFL.txt). */
+@font-face { font-family: "Fredoka"; src: url("/assets/fonts/Fredoka.ttf"); font-weight: 300 700; font-style: normal; }
+
+.hud { position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; font-family: "Fredoka", sans-serif; z-index: 3; }
 
 /* ---------- tactile chunky toy buttons ---------- */
 .btn {
@@ -8,7 +11,7 @@
     border: 0.34rem solid #ffffff;
     border-radius: 99rem;
     color: #ffffff;
-    font-family: sans-serif;
+    font-family: "Fredoka", sans-serif;
     font-weight: 900;
     font-size: 2.35rem;
     letter-spacing: 0.03em;
@@ -787,7 +790,7 @@
 }
 .loading-screen.low-tier .loading-badge { animation: none; }
 .loading-title {
-    font-family: sans-serif;
+    font-family: "Fredoka", sans-serif;
     font-size: 3.6rem;
     font-weight: 900;
     line-height: 1.05;
@@ -795,7 +798,7 @@
     text-shadow: 0 0.18rem 0 rgba(255, 255, 255, 0.9);
 }
 .loading-sub {
-    font-family: sans-serif;
+    font-family: "Fredoka", sans-serif;
     font-size: 1.55rem;
     font-weight: 800;
     color: #417099;

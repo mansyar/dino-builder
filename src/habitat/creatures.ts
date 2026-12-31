@@ -1,5 +1,6 @@
 // Living toy creatures for the habitat: procedural rig animation (idle, walk, swim, flap, hop),
 // dog-like curiosity (hide -> notice -> playful follow -> happy petting) and rising heart bursts.
+import { renderer } from "clay";
 import { Group, Mesh, Object3D } from "three";
 import { DINOS } from "../game/config";
 import type { DinoId } from "../game/config";
@@ -157,6 +158,7 @@ class Creature {
     hop = 0;
     found = false;
     petNear = false;
+    outlined = false;
     inWater = false;
     orbitA = 0;
     callT = 4;
@@ -397,6 +399,10 @@ const pendingSpawns: { cfg: SpeciesCfg; found: boolean }[] = [];
 
 export function clearCreatures(): void {
     for (const c of creatures) {
+        if (c.outlined) {
+            c.outlined = false;
+            renderer.outlines.remove(c.holder);
+        }
         habRoot.remove(c.holder);
         c.holder.destroy();
     }
@@ -1086,6 +1092,15 @@ export function updateCreatures(dt: number, px: number, py: number, pz: number, 
         c.petZ = pz;
         if (canPet) {
             anyPet = true;
+        }
+        // A warm golden outline (renderer.outlines) marks the dino your child can pet or feed right now.
+        if (canPet !== c.outlined) {
+            c.outlined = canPet;
+            if (canPet) {
+                renderer.outlines.add(c.holder, { color: 0xffc93c, width: 2, depthTest: false });
+            } else {
+                renderer.outlines.remove(c.holder);
+            }
         }
 
         // Happy petting burst midway.

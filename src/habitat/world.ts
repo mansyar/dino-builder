@@ -3,23 +3,28 @@
 // fluttering meadow butterflies, swaying underwater kelp, water ripple rings, and GPU ambient particles.
 import {
     BackSide,
+    BoxGeometry,
     Color,
     DirectionalLight,
     DoubleSide,
     Float32BufferAttribute,
+    Font,
     FrontSide,
     Group,
     HemisphereLight,
     Mesh,
     MeshBasicMaterial,
+    MeshStandardMaterial,
     Object3D,
     PlaneGeometry,
     RingGeometry,
     ShaderMaterial,
+    TextGeometry,
     Texture,
     Vector2,
     Vector3,
 } from "three";
+import { positionLocal, positionWorld, sin, smoothstep, time, vec3 } from "three/tsl";
 import {
     assets,
     ColorSequence,
@@ -43,6 +48,8 @@ import {
     LAKE_X,
     LAKE_Z,
     PROPS,
+    SPAWN_X,
+    SPAWN_Z,
     WATER_Y,
     WORLD_R,
     colliders,
@@ -312,6 +319,92 @@ type ProgressFn = (label: string, progress: number) => void;
 const cloudMatMain = new MeshBasicMaterial({ color: 0xffffff });
 const cloudMatShade = new MeshBasicMaterial({ color: 0xe6f2fa });
 
+// ---- living foliage: GPU wind sway (TSL position node) + sunlight glowing through leaves ------
+// Each foliage part gets its own material clone (instances of a prototype still share it, so batching
+// is kept) with a `translucency` glow and, for most parts, a small TSL position sway that is
+// phase-shifted by world position so neighbouring trees move independently.
+type FoliageSpec = { amp: number; tip: number; glow: number; speed: number };
+
+const FOLIAGE: Record<string, FoliageSpec> = {
+    // tree canopies, pine tiers and bushes: the whole clump rocks gently (tip 0 = rigid sway)
+    DeepA: { amp: 0.03, tip: 0, glow: 0.32, speed: 1.0 },
+    MidCenter: { amp: 0.042, tip: 0, glow: 0.3, speed: 1.1 },
+    TopA: { amp: 0.058, tip: 0, glow: 0.4, speed: 1.25 },
+    CanA: { amp: 0.05, tip: 0, glow: 0.4, speed: 1.2 },
+    SunA: { amp: 0.065, tip: 0, glow: 0.45, speed: 1.4 },
+    DeepA_1: { amp: 0.03, tip: 0, glow: 0.34, speed: 1.0 },
+    MidA: { amp: 0.05, tip: 0, glow: 0.36, speed: 1.15 },
+    TopA_1: { amp: 0.065, tip: 0, glow: 0.42, speed: 1.3 },
+    Tier1: { amp: 0.018, tip: 0, glow: 0.3, speed: 0.9 },
+    Tier2: { amp: 0.034, tip: 0, glow: 0.3, speed: 1.05 },
+    Tier4: { amp: 0.05, tip: 0, glow: 0.34, speed: 1.2 },
+    PuffA: { amp: 0.012, tip: 0, glow: 0.32, speed: 1.3 },
+    PuffC: { amp: 0.014, tip: 0, glow: 0.3, speed: 1.2 },
+    PuffSun: { amp: 0.018, tip: 0, glow: 0.36, speed: 1.45 },
+    PuffA_1: { amp: 0.012, tip: 0, glow: 0.32, speed: 1.25 },
+    PuffC_1: { amp: 0.014, tip: 0, glow: 0.3, speed: 1.2 },
+    PuffSun_1: { amp: 0.018, tip: 0, glow: 0.36, speed: 1.4 },
+    // grass blades, fern fronds, reeds and kelp: the root stays planted and the tip bends (tip = metres)
+    Frond0: { amp: 0.04, tip: 0.32, glow: 0.42, speed: 1.5 },
+    Frond1: { amp: 0.048, tip: 0.32, glow: 0.46, speed: 1.6 },
+    Blade0: { amp: 0.05, tip: 0.45, glow: 0.4, speed: 1.9 },
+    Blade1: { amp: 0.06, tip: 0.45, glow: 0.44, speed: 2.05 },
+    Stalk0: { amp: 0.03, tip: 0.6, glow: 0.3, speed: 1.4 },
+    Stalk1: { amp: 0.035, tip: 0.6, glow: 0.3, speed: 1.5 },
+    Kelp0: { amp: 0.13, tip: 1.5, glow: 0.35, speed: 0.9 },
+    Kelp1: { amp: 0.11, tip: 1.3, glow: 0.35, speed: 1.0 },
+    // floating lily pads (glow only) and flower petals (tiny flutter)
+    Pad: { amp: 0, tip: 0, glow: 0.42, speed: 1.0 },
+    Pad2: { amp: 0, tip: 0, glow: 0.46, speed: 1.0 },
+    P0_0: { amp: 0.008, tip: 0, glow: 0.42, speed: 2.1 },
+    P0_1: { amp: 0.008, tip: 0, glow: 0.42, speed: 2.1 },
+    P0_0_1: { amp: 0.008, tip: 0, glow: 0.42, speed: 2.2 },
+    P0_1_1: { amp: 0.008, tip: 0, glow: 0.42, speed: 2.2 },
+    P0_0_2: { amp: 0.008, tip: 0, glow: 0.42, speed: 2.3 },
+    P0_1_2: { amp: 0.008, tip: 0, glow: 0.42, speed: 2.3 },
+    // moss on the stone arch
+    ArchMossTop: { amp: 0.016, tip: 0, glow: 0.35, speed: 1.2 },
+};
+
+let foliageSeed = 0;
+
+function prepareFoliage(proto: Object3D): void {
+    proto.traverse((o: Object3D) => {
+        if (!(o instanceof Mesh)) {
+            return;
+        }
+        const spec = FOLIAGE[o.name];
+        if (spec === undefined) {
+            return;
+        }
+        const base = o.material;
+        if (!(base instanceof MeshStandardMaterial)) {
+            return;
+        }
+        const mat = base.clone();
+        mat.translucency = spec.glow;
+        foliageSeed += 1;
+        // Constant phase per part kind so neighbouring trees do not sway in lockstep.
+        const phase = (foliageSeed * 1.618) % 6.283;
+        if (spec.amp > 0) {
+            const t = time.mul(spec.speed);
+            const along = positionWorld.x.mul(0.21).add(positionWorld.z.mul(0.16)).add(phase);
+            // A slow 0..1 gust changes how strongly each wave pushes.
+            const gust = sin(time.mul(0.37).add(phase)).mul(0.22).add(0.78);
+            const bendX = sin(t.add(along)).mul(spec.amp).mul(gust);
+            const bendZ = sin(t.mul(0.83).add(along.mul(1.31)).add(1.7)).mul(spec.amp * 0.38);
+            if (spec.tip > 0) {
+                // Root stays planted, the tip bends the most (smoothstep from the part origin to tip metres).
+                const tip = smoothstep(0.0, spec.tip, positionLocal.y);
+                mat.positionNode = positionLocal.add(vec3(bendX.mul(tip), 0, bendZ.mul(tip)));
+            } else {
+                mat.positionNode = positionLocal.add(vec3(bendX, 0, bendZ));
+            }
+        }
+        o.material = mat;
+    });
+}
+
 async function buildPropsAsync(protoRoot: Object3D, onProgress?: ProgressFn): Promise<void> {
     const protoCache = new Map<string, Object3D>();
     const total = PROPS.length;
@@ -325,6 +418,7 @@ async function buildPropsAsync(protoRoot: Object3D, onProgress?: ProgressFn): Pr
                 placed++;
                 continue;
             }
+            prepareFoliage(proto);
             protoCache.set(spot.kind, proto);
         }
         const inst = proto.clone(true);
@@ -389,6 +483,55 @@ async function buildPropsAsync(protoRoot: Object3D, onProgress?: ProgressFn): Pr
             }
         }
     }
+}
+
+// ---- 3D wooden welcome sign ("DINO PARK") built with Clay 0.6 TextGeometry + Fredoka font ----------
+function buildParkSign(font: Font): Group {
+    const g = new Group();
+    g.name = "ParkSign";
+    const shadow = qualityTier() > 0;
+    const wood = new MeshStandardMaterial({ color: 0x9a653c, roughness: 0.82 });
+    const woodDark = new MeshStandardMaterial({ color: 0x7a4b2a, roughness: 0.85 });
+    const boardMat = new MeshStandardMaterial({ color: 0x2f6aa3, roughness: 0.55 });
+    const faceMat = new MeshStandardMaterial({ color: 0xfbe9ad, roughness: 0.38 });
+    const sideMat = new MeshStandardMaterial({ color: 0xe0a23c, roughness: 0.5 });
+    for (const side of [-1, 1]) {
+        const post = new Mesh(new BoxGeometry(0.12, 2.0, 0.12), wood);
+        post.position.set(side * 0.96, 1.0, -0.05);
+        post.castShadow = shadow;
+        post.receiveShadow = shadow;
+        g.add(post);
+        const cap = new Mesh(new BoxGeometry(0.18, 0.07, 0.18), woodDark);
+        cap.position.set(side * 0.96, 2.03, -0.05);
+        cap.castShadow = shadow;
+        g.add(cap);
+    }
+    const board = new Mesh(new BoxGeometry(2.56, 0.78, 0.09), boardMat);
+    board.position.set(0, 1.46, 0);
+    board.castShadow = shadow;
+    board.receiveShadow = shadow;
+    g.add(board);
+    // thin cream trim above and below the lettering
+    for (const dy of [-0.34, 0.34]) {
+        const trim = new Mesh(new BoxGeometry(2.2, 0.035, 0.02), faceMat);
+        trim.position.set(0, 1.46 + dy, 0.052);
+        g.add(trim);
+    }
+    const geo = new TextGeometry("DINO PARK", {
+        font,
+        size: 0.4,
+        depth: 0.05,
+        curveSegments: 5,
+        bevelEnabled: true,
+        bevelThickness: 0.012,
+        bevelSize: 0.008,
+        bevelSegments: 2,
+    });
+    geo.center();
+    const text = new Mesh(geo, [faceMat, sideMat]);
+    text.position.set(0, 1.47, 0.07);
+    g.add(text);
+    return g;
 }
 
 // ---- GPU ambient particles (sunlit meadow pollen + underwater reef bubbles) --------------
@@ -534,6 +677,16 @@ export async function buildWorldScenery(onProgress?: ProgressFn): Promise<void> 
             await task.wait();
         }
         await buildPropsAsync(natureModel.scene, onProgress);
+        await task.wait();
+        // Carved wooden welcome board beside the path (3D text with the rounded Fredoka font).
+        const signFont = new Font("assets/fonts/Fredoka.ttf", { wght: 700 });
+        const sign = buildParkSign(signFont);
+        const signX = 2.75;
+        const signZ = 13.1;
+        sign.position.set(signX, groundH(signX, signZ) - 0.02, signZ);
+        sign.rotation.y = Math.atan2(SPAWN_X - signX, SPAWN_Z - signZ);
+        habRoot.add(sign);
+        await task.wait();
         if (onProgress !== undefined) onProgress("Waking up Dino Valley...", 0.94);
         worldBuilt = true;
     } finally {
