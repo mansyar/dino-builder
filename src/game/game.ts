@@ -27,11 +27,11 @@ import {
     upgradeToyMaterials,
 } from "./stage";
 import { setAudioPaused, startGameAudio, startHabAudio } from "../boot-audio";
-import { loadDinoAsync, loadToolsAsync } from "./models";
+import { loadDinoAsync, loadToolsAsync, loadedDino } from "./models";
 import { lowTier, qualityTier } from "./perf";
 import ghostVert from "./ghost.vert.glsl";
 import ghostFrag from "./ghost.frag.glsl";
-import { capturePhoto, enterHabitat, exitHabitat, habFeed, habThrow, habUpdate, habitatCamera } from "../habitat/habitat";
+import { capturePhoto, enterHabitat, exitHabitat, habFeed, habThrow, habUpdate } from "../habitat/habitat";
 import { petCreature } from "../habitat/creatures";
 import { getHabSave } from "../habitat/habSave";
 import { buildWorldScenery, isWorldBuilt } from "../habitat/world";
@@ -176,7 +176,7 @@ type DinoRT = {
     occluders: Mesh[];
     owners: Map<Mesh, PartKey | "Body">;
 };
-const runtimes: DinoRT[] = [];
+const runtimes: (DinoRT | undefined)[] = [];
 let active = 0;
 let pickPop = 1;
 let parts: PartRT[] = [];
@@ -505,8 +505,10 @@ async function bootRuntimes(): Promise<void> {
     showLoading("Dino Builder", "Setting up the playroom...", 0.05);
     await task.wait();
     try {
-        // Models load sequentially after setup (assets.load*Async), strictly separated from audio
-        // synthesis so the phone stays well inside Clay's two-second script budget.
+        // Only the playroom and the FIRST dino load here. The other eight dinos load on demand when
+        // the child flips to them (see selectDino). Compiling the whole scene up front with
+        // renderer.compileAsync (which visits hidden objects too) built shaders for all nine dinos
+        // at once and made phones sit on "Getting the playroom ready" for minutes.
         await loadStageAsync();
         const tools = await loadToolsAsync();
         await task.wait();
@@ -527,31 +529,24 @@ async function bootRuntimes(): Promise<void> {
             // Tools live in world space, so they stay on the pad while the dino turns.
             scene.add(toolNode);
         }
-        setLoading("Waking up the dinos... 0 / " + DINOS.length, 0.14);
-        for (let i = 0; i < DINOS.length; i++) {
-            const def = DINOS[i];
-            if (def === undefined) {
-                continue;
-            }
-            const model = await loadDinoAsync(def.id);
+        const first = DINOS[0];
+        if (first !== undefined) {
+            setLoading("Waking up the dinos... 1 / " + DINOS.length, 0.3);
+            await task.wait();
+            const model = await loadDinoAsync(first.id);
             await task.wait();
             // The playroom works on a copy, so loaded asset scenes stay pristine for habitat creatures.
             const roots = model.scene.clone(true);
             scene.add(roots);
             roots.visible = false;
-            runtimes.push(buildRuntime(def, roots));
-            if (i === 0) {
-                applyRuntime(0);
-                progress = loadProgress();
-                enterPick();
-            }
-            setLoading("Waking up the dinos... " + (i + 1) + " / " + DINOS.length, 0.14 + 0.72 * ((i + 1) / DINOS.length));
+            runtimes[0] = buildRuntime(first, roots);
+            await task.wait();
+            applyRuntime(0);
+            progress = loadProgress();
+            enterPick();
+            setLoading("Getting the playroom ready...", 0.9);
             await task.wait();
         }
-        setLoading("Getting the playroom ready...", 0.92);
-        await task.wait();
-        await renderer.compileAsync(scene, camera);
-        await task.wait();
     } catch (error) {
         console.log("bootRuntimes error:", error instanceof Error ? error.message : String(error));
     } finally {
@@ -575,6 +570,8 @@ async function bootRuntimes(): Promise<void> {
     }
     if (habitatPending && (mode === "pick" || mode === "built")) {
         startExploreLoading();
+    } else {
+        warmBuiltModels();
     }
 }
 
@@ -1648,7 +1645,7 @@ export function debugSetBuilt(ids: DinoId[]): void {
 }
 
 /** Screen positions and states for automated tests and dev checks. */
-/** True once the stage and all nine dino runtimes finished loading. */
+/** True once the stage and the first dino are ready; the other dinos load when the child flips to them. */
 export function debugBootReady(): boolean {
     return bootReady;
 }
@@ -1743,7 +1740,64 @@ uiActions.done = () => {
         enterPick();
     }
 };
-/** Flips to the next / previous dino on the shelf (picker only). */
+/** Flips to the next / previous dino on the shelf (picker only). A dino not built yet loads on demand. */
+let selectTarget = -1;
+let selectBusy = false;
+
+function switchTo(index: number, sound: boolean): void {
+    if (runtimes[index] === undefined) {
+        return;
+    }
+    applyRuntime(index);
+    if (sound) {
+        sfx("click", 0.75, 1.3);
+    }
+    enterPick();
+}
+
+async function selectWorker(): Promise<void> {
+    if (selectBusy) {
+        return;
+    }
+    selectBusy = true;
+    try {
+        while (selectTarget >= 0) {
+            const target = selectTarget;
+            if (mode !== "pick") {
+                selectTarget = -1;
+                break;
+            }
+            if (runtimes[target] === undefined) {
+                const def = DINOS[target];
+                if (def === undefined) {
+                    selectTarget = -1;
+                    break;
+                }
+                await task.wait();
+                const model = await loadDinoAsync(def.id);
+                await task.wait();
+                if (runtimes[target] === undefined) {
+                    const roots = model.scene.clone(true);
+                    scene.add(roots);
+                    roots.visible = false;
+                    runtimes[target] = buildRuntime(def, roots);
+                }
+                await task.wait();
+            }
+            if (selectTarget === target) {
+                selectTarget = -1;
+                if (mode === "pick" && bootReady && target !== active) {
+                    switchTo(target, false);
+                }
+            }
+        }
+    } catch (error) {
+        console.log("selectDino error:", error instanceof Error ? error.message : String(error));
+        selectTarget = -1;
+    }
+    selectBusy = false;
+}
+
 function selectDino(step: number): void {
     if (mode !== "pick") {
         return;
@@ -1753,21 +1807,60 @@ function selectDino(step: number): void {
         return;
     }
     const n = DINOS.length;
-    const next = ((active + step) % n + n) % n;
-    if (next === active) {
+    const base = selectTarget >= 0 ? selectTarget : active;
+    const next = ((base + step) % n + n) % n;
+    if (next === active && selectTarget < 0) {
         return;
     }
-    applyRuntime(next);
+    if (runtimes[next] !== undefined) {
+        selectTarget = -1;
+        if (next !== active) {
+            switchTo(next, true);
+        }
+        return;
+    }
+    selectTarget = next;
     sfx("click", 0.75, 1.3);
-    enterPick();
+    selectWorker();
 }
 uiActions.prev = () => selectDino(-1);
 uiActions.next = () => selectDino(1);
 let habitatPending = false;
 let habitatLoading = false;
-let habitatCompiled = false;
+
+/** Loads the models of dinos built in earlier sessions in the background, so Explore opens quickly. */
+async function warmBuiltModels(): Promise<void> {
+    for (const id of progress.built) {
+        if (loadedDino(id) !== undefined) {
+            continue;
+        }
+        await task.wait();
+        try {
+            await loadDinoAsync(id);
+        } catch (error) {
+            console.log("warm model error:", error instanceof Error ? error.message : String(error));
+        }
+        await task.wait();
+    }
+}
+
+/** True while a dino the child has built still needs its model loaded before it can live in the valley. */
+function hasMissingBuiltModel(): boolean {
+    for (const id of builtIds()) {
+        if (loadedDino(id) === undefined) {
+            return true;
+        }
+    }
+    return false;
+}
 
 function openHabitat(): void {
+    if (hasMissingBuiltModel()) {
+        // A dino built in an earlier session was never opened on the shelf: load its model behind
+        // the short loading card first so its creature can appear in the valley.
+        startExploreLoading();
+        return;
+    }
     if (enterHabitat(builtIds())) {
         mode = "habitat";
         uiSetMode("habitat");
@@ -1790,20 +1883,37 @@ async function startExploreLoading(): Promise<void> {
             await buildWorldScenery((label: string, p: number) => {
                 setLoading(label, 0.06 + p * 0.78);
             });
+        } else {
+            setLoading("Waking up your dinos...", 0.86);
+            await task.wait();
         }
         if (mode !== "pick" && mode !== "built") {
             return;
         }
-        if (!enterHabitat(builtIds())) {
+        // Creatures reuse the same dino models. A dino built in an earlier session may not have been
+        // opened on the shelf yet, so make sure every built dino's model is loaded before we walk in.
+        setLoading("Waking up your dinos...", 0.86);
+        const built = builtIds();
+        for (const id of built) {
+            if (loadedDino(id) !== undefined) {
+                continue;
+            }
+            let friend = "your friend";
+            for (const def of DINOS) {
+                if (def.id === id) {
+                    friend = def.name;
+                }
+            }
+            setLoading("Waking up " + friend + "...", 0.86);
+            await task.wait();
+            await loadDinoAsync(id);
+            await task.wait();
+        }
+        if (!enterHabitat(built)) {
             return;
         }
-        if (!habitatCompiled) {
-            setLoading("Preparing world...", 0.92);
-            await task.wait();
-            await renderer.compileAsync(scene, habitatCamera());
-            habitatCompiled = true;
-            await task.wait();
-        }
+        // No renderer.compileAsync here either: shaders now compile lazily as the world first draws,
+        // which keeps the loading screen short and never stalls on a phone's shader compiler.
         mode = "habitat";
         uiSetMode("habitat");
         sfx("whoosh", 0.55, 1.15);
@@ -1832,7 +1942,7 @@ uiActions.habitat = () => {
         }
         return;
     }
-    if (!isWorldBuilt() || !habitatCompiled) {
+    if (!isWorldBuilt() || hasMissingBuiltModel()) {
         sfx("click", 0.75, 1.2);
         startExploreLoading();
         return;

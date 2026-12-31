@@ -180,9 +180,17 @@ export default async function render(page: Page): Promise<void> {
     debugSetBuilt(ALL);
     await page.step(8);
     await page.locator(".btn-habitat").click({ steps: 3 });
-    await page.step(30);
+    // Built dinos whose models were not loaded yet load behind the loading card first, then the
+    // creatures wake up one per frame.
+    for (let i = 0; i < 240 && habDebug().creatures.length < 9; i++) {
+        await page.step(2);
+    }
+    await page.step(10);
     h = habDebug();
     expect(h.creatures.length).toBe(9);
+    // Loading the six newly built dinos' models added their resources once; from here on,
+    // entering and leaving the valley must not grow the resource count any further.
+    const resourcesAll = renderer.info.native.resources;
 
     // ---------- water: swim, dive with the on-screen button, rise, walk ----------
     habSetPlayer(-14, -13, 2.1);
@@ -254,6 +262,6 @@ export default async function render(page: Page): Promise<void> {
     await page.locator(".hab-home-btn").click({ steps: 3 });
     await page.step(30);
     expect(debugState().mode).toBe("pick");
-    expect(renderer.info.native.resources).toBe(resources);
+    expect(renderer.info.native.resources).toBe(resourcesAll);
     console.log("HABITAT OK", h.found.length, JSON.stringify(h.found));
 }

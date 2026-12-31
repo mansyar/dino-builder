@@ -15,7 +15,7 @@
   ],
   "entry": "main.ts",
   "gameId": "dino-builder-db97d3edd2fe",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "title": "Dino Builder",
   "bundleId": "com.mansyar.dinobuilder",
   "icon": "assets/icon.png"
