@@ -179,11 +179,21 @@ jobs:
           # Stable asset name: /releases/latest/download/Dino-Builder.apk always serves the newest APK.
           cp "$apk" Dino-Builder.apk
           ls -la Dino-Builder.apk
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" Dino-Builder.apk --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$TAG" Dino-Builder.apk --repo "$GITHUB_REPOSITORY" \
-              --title "Dino Builder ${TAG} - Android APK" --generate-notes
-          fi
-          # The release API occasionally answers 500 right after upload; never fail the release for that.
+          # GitHub occasionally answers HTTP 500 on release create/upload; retry a few times.
+          published=0
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              if gh release upload "$TAG" Dino-Builder.apk --repo "$GITHUB_REPOSITORY" --clobber; then published=1; break; fi
+            else
+              if gh release create "$TAG" Dino-Builder.apk --repo "$GITHUB_REPOSITORY" --title "Dino Builder ${TAG} - Android APK" --generate-notes; then published=1; break; fi
+              # create may have succeeded server-side even when the call reported an error
+              if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                if gh release upload "$TAG" Dino-Builder.apk --repo "$GITHUB_REPOSITORY" --clobber; then published=1; break; fi
+              fi
+            fi
+            echo "Release publish attempt ${attempt} failed; retrying in 6s..."
+            sleep 6
+          done
+          if [ "$published" != "1" ]; then echo "::error::Failed to publish the GitHub Release."; exit 1; fi
+          # Never fail the release job for a flaky read-back.
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '"\(.url) " + ([.assets[] | "\(.name) (\(.size) bytes)"] | join(", "))' || true
