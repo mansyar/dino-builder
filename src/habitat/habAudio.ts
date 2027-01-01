@@ -14,20 +14,29 @@ const TAU = Math.PI * 2;
 
 type Sample = (t: number) => number;
 
+const LOW_SYNTH_RATE = 16000;
+
+/** Phones fill clips at 16 kHz (Web Audio resamples on playback) - three times fewer samples to compute. */
+function synthRate(): number {
+    const low = lowTier() ? LOW_SYNTH_RATE : rate;
+    return low < rate ? low : rate;
+}
+
 /** Samples rendered per frame while filling a clip: short enough for slow phones, long enough to finish quickly. */
 function chunkSize(): number {
-    return lowTier() ? 2000 : 4000;
+    return lowTier() ? 700 : 4000;
 }
 
 async function synthAsync(duration: number, sample: Sample): Promise<AudioBuffer> {
-    const length = Math.max(1, Math.ceil(duration * rate));
-    const buffer = ctx.createBuffer(1, length, rate);
+    const sr = synthRate();
+    const length = Math.max(1, Math.ceil(duration * sr));
+    const buffer = ctx.createBuffer(1, length, sr);
     const data = buffer.getChannelData(0);
     const chunk = chunkSize();
     for (let start = 0; start < length; start += chunk) {
         const end = Math.min(length, start + chunk);
         for (let i = start; i < end; i++) {
-            const value = sample(i / rate);
+            const value = sample(i / sr);
             data[i] = value > 1 ? 1 : value < -1 ? -1 : value;
         }
         await waitAudioSlice();
@@ -43,10 +52,11 @@ function noise(): number {
 
 function makeCall(dur: number, f0: number, f1: number, vib: number, wobble: number, bright: number, breath: number): Promise<AudioBuffer> {
     let phase = 0;
+    const sr = synthRate();
     return synthAsync(dur, (t) => {
         const u = t / dur;
         const f = f0 + (f1 - f0) * u + Math.sin(t * vib * TAU) * wobble;
-        phase += (TAU * f) / rate;
+        phase += (TAU * f) / sr;
         const s = Math.sin(phase) + bright * (Math.sin(phase * 2) * 0.45 + Math.sin(phase * 3) * 0.2);
         const env = Math.min(1, t / 0.045) * Math.min(1, (dur - t) / (dur * 0.38));
         return (s * 0.4 + noise() * breath) * env * (0.78 + 0.22 * Math.sin(TAU * 8.5 * t));
@@ -112,8 +122,20 @@ function applyAmbience(): void {
     u.setVolume(ambActive && ambUnder ? 0.32 : 0);
 }
 
-/** Synthesizes every habitat clip and both ambience loops once. Called by the boot scheduler after setup. */
-export async function buildHabAudio(): Promise<void> {
+function wantsId(forIds: readonly DinoId[] | undefined, id: DinoId): boolean {
+    if (forIds === undefined) {
+        return true;
+    }
+    for (const b of forIds) {
+        if (b === id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Synthesizes the habitat clips, loops and (only) the built species' voices once. Phones pass the built ids. */
+export async function buildHabAudio(forIds?: readonly DinoId[]): Promise<void> {
     if (built) {
         return;
     }
@@ -168,15 +190,15 @@ export async function buildHabAudio(): Promise<void> {
     clips = c;
 
     const cl: Record<string, AudioBuffer> = {};
-    cl.trike = await makeCall(0.52, 152, 118, 22, 10, 0.85, 0.05);
-    cl.trex = await makeCall(0.72, 215, 138, 27, 16, 1.15, 0.08);
-    cl.brachio = await makeCall(0.95, 98, 130, 9, 6, 0.55, 0.02);
-    cl.steg = await makeCall(0.44, 330, 250, 30, 14, 0.9, 0.04);
-    cl.ptero = await makeCall(0.36, 920, 560, 52, 60, 0.7, 0.24);
-    cl.sarc = await makeCall(0.44, 122, 78, 20, 12, 0.95, 0.3);
-    cl.mega = await makeCall(0.62, 130, 98, 14, 18, 0.8, 0.06);
-    cl.anky = await makeCall(0.5, 176, 132, 24, 12, 0.85, 0.06);
-    cl.para = await makeCall(0.72, 250, 180, 17, 9, 1.0, 0.03);
+    if (wantsId(forIds, "trike")) cl.trike = await makeCall(0.52, 152, 118, 22, 10, 0.85, 0.05);
+    if (wantsId(forIds, "trex")) cl.trex = await makeCall(0.72, 215, 138, 27, 16, 1.15, 0.08);
+    if (wantsId(forIds, "brachio")) cl.brachio = await makeCall(0.95, 98, 130, 9, 6, 0.55, 0.02);
+    if (wantsId(forIds, "steg")) cl.steg = await makeCall(0.44, 330, 250, 30, 14, 0.9, 0.04);
+    if (wantsId(forIds, "ptero")) cl.ptero = await makeCall(0.36, 920, 560, 52, 60, 0.7, 0.24);
+    if (wantsId(forIds, "sarc")) cl.sarc = await makeCall(0.44, 122, 78, 20, 12, 0.95, 0.3);
+    if (wantsId(forIds, "mega")) cl.mega = await makeCall(0.62, 130, 98, 14, 18, 0.8, 0.06);
+    if (wantsId(forIds, "anky")) cl.anky = await makeCall(0.5, 176, 132, 24, 12, 0.85, 0.06);
+    if (wantsId(forIds, "para")) cl.para = await makeCall(0.72, 250, 180, 17, 9, 1.0, 0.03);
     calls = cl;
 
     const wind = await makeAmbient();

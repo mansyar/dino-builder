@@ -129,7 +129,10 @@ const terrainUniforms = {
     uSunDir: { value: SUN_DIR.clone() },
 };
 
-const VERT_SLICE = 512;
+/** Vertices per terrain/water build slice: phones use smaller slices so no single frame gets heavy. */
+function vertSlice(): number {
+    return lowTier() ? 256 : 512;
+}
 
 async function buildTerrainAsync(): Promise<Mesh> {
     const size = 200;
@@ -139,6 +142,7 @@ async function buildTerrainAsync(): Promise<Mesh> {
     const half = size * 0.5;
     const step = size / segs;
 
+    const vs = vertSlice();
     const positions = new Float32Array(count * 3);
     const normals = new Float32Array(count * 3);
     const heights = new Float32Array(count);
@@ -154,7 +158,7 @@ async function buildTerrainAsync(): Promise<Mesh> {
         positions[i * 3] = x;
         positions[i * 3 + 1] = h;
         positions[i * 3 + 2] = z;
-        if (i % VERT_SLICE === VERT_SLICE - 1) {
+        if (i % vs === vs - 1) {
             await task.wait();
         }
     }
@@ -177,7 +181,7 @@ async function buildTerrainAsync(): Promise<Mesh> {
         normals[i * 3] = nx * inv;
         normals[i * 3 + 1] = ny * inv;
         normals[i * 3 + 2] = nz * inv;
-        if (i % VERT_SLICE === VERT_SLICE - 1) {
+        if (i % vs === vs - 1) {
             await task.wait();
         }
     }
@@ -238,6 +242,7 @@ async function buildWaterAsync(): Promise<Mesh> {
     const stepX = width / segs;
     const stepZ = height / segs;
 
+    const vs = vertSlice();
     const positions = new Float32Array(count * 3);
     const depths = new Float32Array(count);
 
@@ -251,7 +256,7 @@ async function buildWaterAsync(): Promise<Mesh> {
         positions[i * 3 + 2] = z;
         const d = waterDepthAt(x, z);
         depths[i] = d > 0 ? d : 0;
-        if (i % VERT_SLICE === VERT_SLICE - 1) {
+        if (i % vs === vs - 1) {
             await task.wait();
         }
     }
@@ -369,6 +374,11 @@ const FOLIAGE: Record<string, FoliageSpec> = {
 let foliageSeed = 0;
 
 function prepareFoliage(proto: Object3D): void {
+    // Phones keep the plain baked materials: no node-material wind expressions, no translucency and
+    // no per-part material clones. Only the desktop tiers get the living foliage shading.
+    if (lowTier()) {
+        return;
+    }
     proto.traverse((o: Object3D) => {
         if (!(o instanceof Mesh)) {
             return;
@@ -450,7 +460,9 @@ async function buildPropsAsync(protoRoot: Object3D, onProgress?: ProgressFn): Pr
             kelps.push({ obj: inst, baseRy: spot.ry, phase: spot.x * 0.7 + spot.z * 0.5 });
         }
         placed++;
-        if (placed % 8 === 0) {
+        // Phones clone fewer props per frame so each loading slice stays light for the interpreter.
+        const propBatch = lowTier() ? 3 : 8;
+        if (placed % propBatch === 0) {
             if (onProgress !== undefined) {
                 onProgress("Planting trees & flowers...", 0.34 + 0.56 * (placed / Math.max(1, total)));
             }
@@ -478,7 +490,8 @@ async function buildPropsAsync(protoRoot: Object3D, onProgress?: ProgressFn): Pr
                 speed: 0.65 + (i % 4) * 0.16,
                 flap: 11.5 + (i % 3) * 1.8,
             });
-            if (i % 3 === 2) {
+            const bfBatch = lowTier() ? 1 : 3;
+            if (i % bfBatch === bfBatch - 1) {
                 await task.wait();
             }
         }
@@ -679,14 +692,16 @@ export async function buildWorldScenery(onProgress?: ProgressFn): Promise<void> 
         await buildPropsAsync(natureModel.scene, onProgress);
         await task.wait();
         // Carved wooden welcome board beside the path (3D text with the rounded Fredoka font).
-        const signFont = new Font("assets/fonts/Fredoka.ttf", { wght: 700 });
-        const sign = buildParkSign(signFont);
-        const signX = 2.75;
-        const signZ = 13.1;
-        sign.position.set(signX, groundH(signX, signZ) - 0.02, signZ);
-        sign.rotation.y = Math.atan2(SPAWN_X - signX, SPAWN_Z - signZ);
-        habRoot.add(sign);
-        await task.wait();
+        // Desktop tiers only: phones skip the font parse and 3D text generation in the loading slice.
+        if (!lowTier()) {
+            const sign = buildParkSign(new Font("assets/fonts/Fredoka.ttf", { wght: 700 }));
+            const signX = 2.75;
+            const signZ = 13.1;
+            sign.position.set(signX, groundH(signX, signZ) - 0.02, signZ);
+            sign.rotation.y = Math.atan2(SPAWN_X - signX, SPAWN_Z - signZ);
+            habRoot.add(sign);
+            await task.wait();
+        }
         if (onProgress !== undefined) onProgress("Waking up Dino Valley...", 0.94);
         worldBuilt = true;
     } finally {

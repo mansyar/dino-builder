@@ -1928,7 +1928,7 @@ async function startExploreLoading(): Promise<void> {
         renderer.sceneEnabled = true;
         hideLoading();
     }
-    startHabAudio();
+    startHabAudio(builtIds());
 }
 
 uiActions.habitat = () => {

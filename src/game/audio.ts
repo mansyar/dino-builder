@@ -13,20 +13,29 @@ const TAU = Math.PI * 2;
 
 type Sample = (t: number) => number;
 
+const LOW_SYNTH_RATE = 16000;
+
+/** Phones fill clips at 16 kHz (Web Audio resamples on playback) - three times fewer samples to compute. */
+function synthRate(): number {
+    const low = lowTier() ? LOW_SYNTH_RATE : rate;
+    return low < rate ? low : rate;
+}
+
 /** Samples rendered per frame while filling a clip: short enough for slow phones, long enough to finish quickly. */
 function chunkSize(): number {
-    return lowTier() ? 2000 : 4000;
+    return lowTier() ? 700 : 4000;
 }
 
 async function synthAsync(duration: number, sample: Sample): Promise<AudioBuffer> {
-    const length = Math.max(1, Math.ceil(duration * rate));
-    const buffer = ctx.createBuffer(1, length, rate);
+    const sr = synthRate();
+    const length = Math.max(1, Math.ceil(duration * sr));
+    const buffer = ctx.createBuffer(1, length, sr);
     const data = buffer.getChannelData(0);
     const chunk = chunkSize();
     for (let start = 0; start < length; start += chunk) {
         const end = Math.min(length, start + chunk);
         for (let i = start; i < end; i++) {
-            const value = sample(i / rate);
+            const value = sample(i / sr);
             data[i] = value > 1 ? 1 : value < -1 ? -1 : value;
         }
         await waitAudioSlice();

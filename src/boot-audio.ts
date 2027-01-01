@@ -1,6 +1,7 @@
 // Synthesizes every sound after startup in small per-frame chunks, strictly serialized with
 // model/world loading so two tasks never split Clay's two-second per-frame script budget on phones.
 import { setAudioPaused as gatePause, waitAudioSlice } from "./audio-gate";
+import type { DinoId } from "./game/config";
 import { buildGameAudio } from "./game/audio";
 import { buildHabAudio } from "./habitat/habAudio";
 
@@ -16,9 +17,9 @@ async function runGameAudio(): Promise<void> {
     await buildGameAudio();
 }
 
-async function runHabAudio(): Promise<void> {
+async function runHabAudio(ids?: readonly DinoId[]): Promise<void> {
     await waitAudioSlice();
-    await buildHabAudio();
+    await buildHabAudio(ids);
 }
 
 /** Starts synthesizing playroom SFX once bootRuntimes finishes. */
@@ -31,12 +32,12 @@ export function startGameAudio(): void {
 }
 
 /** Starts synthesizing habitat SFX & ambience once the habitat opens. */
-export function startHabAudio(): void {
+export function startHabAudio(ids?: readonly DinoId[]): void {
     if (habStarted) {
         return;
     }
     habStarted = true;
-    runHabAudio();
+    runHabAudio(ids);
 }
 
 /** Kept as a safe no-op entry hook; game.ts triggers startGameAudio() after bootRuntimes(). */

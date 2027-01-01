@@ -408,6 +408,7 @@ export function clearCreatures(): void {
     }
     creatures.length = 0;
     pendingSpawns.length = 0;
+    spawnWaitFrames = 0;
     petAvailable = false;
     fetcher = undefined;
 }
@@ -998,14 +999,23 @@ export function petCreature(): DinoId | undefined {
 }
 
 // ---- master update -----------------------------------------------------------------------
+let spawnWaitFrames = 0;
+
 export function updateCreatures(dt: number, px: number, py: number, pz: number, playerInWater: boolean, playerFeet: number): void {
     if (pendingSpawns.length > 0) {
-        const next = pendingSpawns[0];
-        if (next !== undefined && loadedDino(next.cfg.id) !== undefined) {
-            pendingSpawns.shift();
-            const born = new Creature(next.cfg, next.found);
-            creatures.push(born);
-            habRoot.add(born.holder);
+        // Cloning a whole toy dino is the heaviest step of Explore; on phones leave a few frames
+        // between creatures so the frame stays responsive while they wake up.
+        if (spawnWaitFrames > 0) {
+            spawnWaitFrames -= 1;
+        } else {
+            const next = pendingSpawns[0];
+            if (next !== undefined && loadedDino(next.cfg.id) !== undefined) {
+                pendingSpawns.shift();
+                const born = new Creature(next.cfg, next.found);
+                creatures.push(born);
+                habRoot.add(born.holder);
+                spawnWaitFrames = qualityTier() === 0 ? 4 : 0;
+            }
         }
     }
     let anyPet = false;
@@ -1094,9 +1104,11 @@ export function updateCreatures(dt: number, px: number, py: number, pz: number, 
             anyPet = true;
         }
         // A warm golden outline (renderer.outlines) marks the dino your child can pet or feed right now.
-        if (canPet !== c.outlined) {
-            c.outlined = canPet;
-            if (canPet) {
+        // Desktop tiers only: phones skip the extra outline pass.
+        const wantOutline = canPet && qualityTier() > 0;
+        if (wantOutline !== c.outlined) {
+            c.outlined = wantOutline;
+            if (wantOutline) {
                 renderer.outlines.add(c.holder, { color: 0xffc93c, width: 2, depthTest: false });
             } else {
                 renderer.outlines.remove(c.holder);
