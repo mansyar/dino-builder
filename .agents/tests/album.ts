@@ -3,6 +3,7 @@ import "../../main";
 import { expect, type Page } from "clay/test";
 import { debugBootReady, debugSetBuilt, debugState, resetProgress } from "../../src/game/game";
 import { habDebug, habLookAt, habSetPlayer, resetHabitatSave } from "../../src/habitat/habitat";
+import { debugSetInputMode } from "../../src/game/inputMode";
 import { TREX_HOME_X, TREX_HOME_Z } from "../../src/habitat/ground";
 import { petCreature } from "../../src/habitat/creatures";
 
@@ -89,6 +90,8 @@ export default async function render(page: Page): Promise<void> {
         await page.step(4);
     }
     await page.step(12);
+    debugSetInputMode("touch");
+    await page.step(4);
     expect(habDebug().active).toBe(true);
     expect(page.locator(".hab-camera")).toBeVisible();
 
@@ -155,7 +158,9 @@ export default async function render(page: Page): Promise<void> {
     await page.step(10);
     expect(habDebug().underwater).toBe(true);
 
-    // Back home and into the book again.
+    // Back home and into the book again (touch controls after the C key dive).
+    debugSetInputMode("touch");
+    await page.step(4);
     await page.locator(".hab-home-btn").click({ steps: 4 });
     await page.step(40);
     expect(debugState().mode).toBe("pick");

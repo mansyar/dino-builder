@@ -901,6 +901,44 @@ function buildBallToy(): s.Part {
     return s.group("BallToy", core, bandA, bandB);
 }
 
+function buildNest(): s.Part {
+    // Cozy woven nest bed for the Dino Home meadow (world.ts tints the cushion per dino species).
+    const rim = s.torus("NestRim", 1000, 240);
+    s.at(rim, { z: 110 });
+    const rim2 = s.torus("NestRimTwist", 780, 150);
+    s.at(rim2, { z: 40 });
+    const straw = mergePaint([rim, rim2], 0xdcb45c, 0.82, 70);
+    const cushion = blob("NestCushion", 740, 1, 1, 0.44, 0, 0, 310);
+    s.shade(cushion, 70);
+    paint(cushion, 0x3cb8dc, 0.34);
+    const pillow = blob("NestPillow", 330, 1.1, 0.72, 0.5, 225, -140, 386);
+    const soft = mergePaint([pillow], 0xfaf0d6, 0.42, 70);
+    return s.group("Nest", straw, cushion, soft);
+}
+
+function buildSnackBowl(): s.Part {
+    // Wooden snack bowl brimming with berries, leaves and a little fish for the Dino Home.
+    const bowl = blob("BowlBody", 620, 1, 1, 0.42, 0, 0, 250);
+    const rim = s.torus("BowlRim", 600, 95);
+    s.at(rim, { z: 235 });
+    const wood = mergePaint([bowl, rim], 0xb87a4e, 0.78, 70);
+    const inside = blob("BowlFill", 490, 1, 1, 0.14, 0, 0, 258);
+    s.shade(inside, 70);
+    paint(inside, 0xf6e3c2, 0.5);
+    const berries = mergePaint([
+        blob("SnackB1", 150, 1, 1, 1, 90, 40, 330),
+        blob("SnackB2", 140, 1, 1, 1, -80, 55, 328),
+        blob("SnackB3", 130, 1, 1, 1, 10, -85, 326),
+    ], 0xe8455a, 0.3, 70);
+    const leaves = mergePaint([
+        blob("SnackL1", 170, 1.3, 0.45, 0.55, -30, -40, 344),
+    ], 0x6dc756, 0.36, 70);
+    const fish = mergePaint([
+        blob("SnackF1", 190, 1.45, 0.5, 0.55, 30, 70, 342),
+    ], 0x62b6e0, 0.3, 70);
+    return s.group("SnackBowl", wood, inside, berries, leaves, fish);
+}
+
 function build(): s.Part {
     return s.group(
         "Nature",
@@ -936,6 +974,8 @@ function build(): s.Part {
         buildSnackLeaf(),
         buildSnackFish(),
         buildBallToy(),
+        buildNest(),
+        buildSnackBowl(),
     );
 }
 

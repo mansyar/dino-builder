@@ -16,6 +16,7 @@
 import "../../main";
 import { debugBootReady, debugState, resetProgress } from "../../src/game/game";
 import { habDebug, habSetPlayer, resetHabitatSave } from "../../src/habitat/habitat";
+import { debugSetInputMode } from "../../src/game/inputMode";
 import { LAKE_X, LAKE_Z } from "../../src/habitat/ground";
 import type { Page } from "clay/test";
 
@@ -265,6 +266,8 @@ export default async function run(page: Page): Promise<void> {
     await page.step(16);
 
     // Pet the T-Rex: hearts and a happy hop.
+    debugSetInputMode("touch");
+    await page.step(3);
     await page.locator(".hab-pet").click({ steps: 12, easing: "ease-in-out" });
     await page.step(120);
 
@@ -273,7 +276,9 @@ export default async function run(page: Page): Promise<void> {
     if (photoTrex !== undefined) {
         await turnTo(page, photoTrex.x, photoTrex.z);
         await page.step(10);
-        await page.locator(".hab-camera").click({ steps: 10, easing: "ease-in-out" });
+        debugSetInputMode("touch");
+    await page.step(3);
+    await page.locator(".hab-camera").click({ steps: 10, easing: "ease-in-out" });
         await page.step(44);
     }
 
@@ -326,7 +331,9 @@ export default async function run(page: Page): Promise<void> {
     await page.keyboard.up("KeyW");
     await page.step(50);
 
-    // Dive with the on-screen Dive button.
+    // Dive with the on-screen Dive button (touch controls shown for the dive).
+    debugSetInputMode("touch");
+    await page.step(4);
     const diveBox = await page.locator(".hab-down").boundingBox();
     if (!diveBox) {
         throw new Error("dive button not visible while swimming");
@@ -362,7 +369,9 @@ export default async function run(page: Page): Promise<void> {
     await page.keyboard.up("Space");
     await page.step(40);
 
-    // Home to the playroom.
+    // Home to the playroom (touch controls again after the Space key rise switched to keyboard hints).
+    debugSetInputMode("touch");
+    await page.step(4);
     await page.locator(".hab-home-btn").click({ steps: 14, easing: "ease-in-out" });
     await page.step(80);
     await page.mouse.move(640, 660, { steps: 12, easing: "ease-in-out" });

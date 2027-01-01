@@ -276,6 +276,10 @@ export const creatureFeedHandler = {
     feed: (id: DinoId): void => {},
 };
 
+export const creatureBrushHandler = {
+    brush: (id: DinoId): void => {},
+};
+
 const creatures: Creature[] = [];
 let petAvailable = false;
 const FETCH_BALL = { x: 0, z: 0 };
@@ -289,6 +293,23 @@ function planDist(ax: number, az: number, bx: number, bz: number): number {
 
 export function anyPetAvailable(): boolean {
     return petAvailable;
+}
+
+/** Id of the pet-able creature nearest the player right now (undefined when none is close). */
+export function nearestPetId(): DinoId | undefined {
+    let best: DinoId | undefined = undefined;
+    let bestD = 1e9;
+    for (const c of creatures) {
+        if (!c.petNear) {
+            continue;
+        }
+        const d = dist2(c.x, c.z, c.petX, c.petZ);
+        if (d < bestD) {
+            bestD = d;
+            best = c.id;
+        }
+    }
+    return best;
 }
 
 export type FetchCarry = { id: DinoId | undefined; hasBall: boolean; x: number; y: number; z: number };
@@ -995,6 +1016,34 @@ export function petCreature(): DinoId | undefined {
     habSfx("hop", 0.5, 1.25, best.x, best.y, best.z);
     creatureCall(best.id, 0.7, pitchFor(best.id) * 1.12, best.x, top, best.z);
     creaturePetHandler.pet(best.id);
+    return best.id;
+}
+
+/** Brush action: gently brushes the nearest pettable dino (happy wiggle + hearts). Returns its id or undefined. */
+export function brushCreature(): DinoId | undefined {
+    let best: Creature | undefined = undefined;
+    let bestD = 1e9;
+    for (const c of creatures) {
+        if (!c.petNear) {
+            continue;
+        }
+        const d = dist2(c.x, c.z, c.petX, c.petZ);
+        if (d < bestD) {
+            bestD = d;
+            best = c;
+        }
+    }
+    if (best === undefined) {
+        return undefined;
+    }
+    best.state = "happy";
+    best.stateT = 0;
+    best.hop = 1;
+    const top = best.topY();
+    heartBurst(best.x, top + 0.3, best.z, 8, 0.95);
+    habSfx("hop", 0.42, 1.5, best.x, best.y, best.z);
+    creatureCall(best.id, 0.5, pitchFor(best.id) * 1.18, best.x, top, best.z);
+    creatureBrushHandler.brush(best.id);
     return best.id;
 }
 

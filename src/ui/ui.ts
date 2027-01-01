@@ -4,6 +4,8 @@ import { DINOS, SCREWS } from "../game/config";
 import type { Mode } from "../game/config";
 import { albumActions, buildAlbum, renderAlbum } from "./album";
 import type { AlbumData } from "./album";
+import { currentInputMode, onInputModeChange } from "../game/inputMode";
+import type { InputMode } from "../game/inputMode";
 import "./ui.css";
 
 
@@ -18,6 +20,7 @@ export const uiActions = {
     habitat: (): void => {},
     habHome: (): void => {},
     pet: (): void => {},
+    brush: (): void => {},
     photo: (): void => {},
     album: (): void => {},
     albumClose: (): void => {},
@@ -75,6 +78,8 @@ const ICON_EXPLORE = `<svg viewBox="0 0 64 64" width="100%" height="100%"><circl
 
 const ICON_HEART = `<svg viewBox="0 0 64 64" width="100%" height="100%"><path d="M32 55C9 41 7 24 18 17c7-5 12-1 14 5 2-6 7-10 14-5 11 7 9 24-14 38z" fill="#ff6fa8" stroke="#b53c6b" stroke-width="4.5" stroke-linejoin="round"/><path d="M20 25c1-4 5-7 9-5" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.85"/></svg>`;
 
+const ICON_HEART_OUTLINE = `<svg viewBox="0 0 64 64" width="100%" height="100%"><path d="M32 55C9 41 7 24 18 17c7-5 12-1 14 5 2-6 7-10 14-5 11 7 9 24-14 38z" fill="none" stroke="#a9bfd2" stroke-width="4.5" stroke-linejoin="round" stroke-dasharray="6 4"/></svg>`;
+const ICON_BRUSH = `<svg viewBox="0 0 64 64" width="100%" height="100%"><path d="M15 30c8-6 19-6 25 0l-4 14c-6 5-13 5-18 0z" fill="#3cb8dc" stroke="#2c5d8f" stroke-width="4" stroke-linejoin="round"/><path d="M40 32l15-16c3-3 7-1 5 3L47 38" fill="#ffd645" stroke="#2c5d8f" stroke-width="4" stroke-linejoin="round"/><path d="M17 49c2 5 6 7 11 7s9-2 11-7" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/><circle cx="22" cy="16" r="3.6" fill="#ffffff" stroke="#2c5d8f" stroke-width="3"/><circle cx="35" cy="11" r="2.8" fill="#ffffff" stroke="#2c5d8f" stroke-width="3"/></svg>`;
 const ICON_PAW = `<svg viewBox="0 0 64 64" width="100%" height="100%"><g fill="#ffffff" stroke="#2c5d8f" stroke-width="4" stroke-linejoin="round"><ellipse cx="32" cy="43" rx="13" ry="10.5"/><ellipse cx="14.5" cy="31" rx="5.5" ry="7.5"/><ellipse cx="24.5" cy="19.5" rx="5.5" ry="8"/><ellipse cx="39.5" cy="19.5" rx="5.5" ry="8"/><ellipse cx="49.5" cy="31" rx="5.5" ry="7.5"/></g></svg>`;
 
 const ICON_UP = `<svg viewBox="0 0 64 64" width="100%" height="100%"><path d="M14 42L32 20L50 42" fill="none" stroke="#2c5d8f" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -370,6 +375,18 @@ habPetBtn.addEventListener("pointerdown", (e: PointerEvent) => {
     uiActions.pet();
 });
 
+const habBrushBtn = make("button", "btn btn-brush hab-brush", hud);
+make("span", "btn-shine", habBrushBtn);
+const habBrushIcon = make("span", "inline-icon", habBrushBtn);
+habBrushIcon.innerHTML = ICON_BRUSH;
+const habBrushText = make("span", "btn-text", habBrushBtn);
+habBrushText.textContent = "Brush";
+habBrushBtn.addEventListener("pointerdown", (e: PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    uiActions.brush();
+});
+
 const habPlayBtn = make("button", "btn btn-playball hab-play", hud);
 make("span", "btn-shine", habPlayBtn);
 const habPlayIcon = make("span", "inline-icon", habPlayBtn);
@@ -393,6 +410,11 @@ habFeedBtn.addEventListener("pointerdown", (e: PointerEvent) => {
     e.preventDefault();
     uiActions.feedDino();
 });
+
+// friendship hearts chip (shown while a dino is close enough to pet / brush / feed) + control hints
+const habFriend = make("div", "hab-friend", hud);
+const habFriendHearts = make("span", "hab-friend-hearts", habFriend);
+const habHints = make("div", "hab-hints", hud);
 
 // ---- celebration glow ----
 const celGlow = make("div", "cel-glow", hud);
@@ -487,8 +509,54 @@ let popOn = false;
 let lowTierUi = false;
 
 let habClass = "";
+let uiMode: Mode = "pick";
+let inputMode: InputMode = currentInputMode();
+let hintsShown = "";
+
+function inputModeClass(): string {
+    return inputMode === "touch" ? " im-touch" : inputMode === "gamepad" ? " im-pad" : " im-kb";
+}
+
+function hintChip(key: string, label: string): string {
+    return `<span class="hint"><span class="hint-key">${key}</span>${label}</span>`;
+}
+
+/** Contextual control hints for the active device (touch uses its own on-screen controls instead). */
+function rebuildHints(): void {
+    if (inputMode === "touch") {
+        if (hintsShown !== "") {
+            hintsShown = "";
+            habHints.innerHTML = "";
+        }
+        return;
+    }
+    const items: string[] = [];
+    if (inputMode === "gamepad") {
+        items.push(hintChip("LS", "Move"), hintChip("RS", "Look"), hintChip("A", habSwim ? "Rise" : "Jump"));
+        if (habSwim) items.push(hintChip("B", "Dive"));
+        items.push(hintChip("RT", "Run"));
+        if (habPet) items.push(hintChip("X", "Pet"), hintChip("LT", "Brush"));
+        if (habPlay) items.push(hintChip("RB", "Throw"));
+        if (habFeed) items.push(hintChip("LB", "Feed"));
+        items.push(hintChip("Y", "Photo"), hintChip("Start", "Home"));
+    } else {
+        items.push(hintChip("WASD", "Move"), hintChip("Drag", "Look"), hintChip("Space", habSwim ? "Rise" : "Jump"));
+        if (habSwim) items.push(hintChip("C", "Dive"));
+        items.push(hintChip("Shift", "Run"));
+        if (habPet) items.push(hintChip("E", "Pet"), hintChip("B", "Brush"));
+        if (habPlay) items.push(hintChip("R", "Throw"));
+        if (habFeed) items.push(hintChip("F", "Feed"));
+        items.push(hintChip("P", "Photo"), hintChip("Esc", "Home"));
+    }
+    const html = items.join("");
+    if (html !== hintsShown) {
+        hintsShown = html;
+        habHints.innerHTML = html;
+    }
+}
 
 export function setMode(mode: Mode): void {
+    uiMode = mode;
     const low = lowTierUi ? " low-tier" : "";
     if (mode === "habitat") {
         rebuildHabClass();
@@ -516,6 +584,8 @@ export type HabHudFlags = {
     starsTotal: number;
     found: number;
     total: number;
+    /** Friendship hearts earned with the dino nearest the player (0..3). */
+    friend: number;
 };
 
 let habSwim = false;
@@ -527,11 +597,20 @@ let habFoundShown = -1;
 let habStarsShown = -1;
 let habStarsTotalShown = -1;
 let habSnackShown = "@";
+let habFriendShown = -1;
 
 function rebuildHabClass(): void {
     habClass = (habSwim ? " swim" : "") + (habUnder ? " underwater" : "") + (habPet ? " can-pet" : "") + (habPlay ? " can-play" : "") + (habFeed ? " can-feed" : "");
-    hud.className = "hud m-habitat" + habClass + (lowTierUi ? " low-tier" : "");
+    hud.className = "hud m-habitat" + habClass + inputModeClass() + (lowTierUi ? " low-tier" : "");
+    rebuildHints();
 }
+
+onInputModeChange((m: InputMode) => {
+    inputMode = m;
+    if (uiMode === "habitat") {
+        rebuildHabClass();
+    }
+});
 
 /** Updates the habitat HUD (swim / underwater tint classes, action buttons, counters). */
 export function setHabHud(f: HabHudFlags): void {
@@ -560,6 +639,14 @@ export function setHabHud(f: HabHudFlags): void {
             habSnackEl.classList.add("on");
             habSnackText.textContent = f.snack + " in hand";
         }
+    }
+    if (f.friend !== habFriendShown) {
+        habFriendShown = f.friend;
+        let hearts = "";
+        for (let i = 0; i < 3; i++) {
+            hearts += i < f.friend ? `<span class="friend-heart on">${ICON_HEART}</span>` : `<span class="friend-heart">${ICON_HEART_OUTLINE}</span>`;
+        }
+        habFriendHearts.innerHTML = hearts;
     }
 }
 

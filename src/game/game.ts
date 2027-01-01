@@ -31,7 +31,7 @@ import { loadDinoAsync, loadToolsAsync, loadedDino } from "./models";
 import { lowTier, qualityTier } from "./perf";
 import ghostVert from "./ghost.vert.glsl";
 import ghostFrag from "./ghost.frag.glsl";
-import { capturePhoto, enterHabitat, exitHabitat, habFeed, habThrow, habUpdate } from "../habitat/habitat";
+import { capturePhoto, enterHabitat, exitHabitat, habBrush, habFeed, habThrow, habUpdate } from "../habitat/habitat";
 import { petCreature } from "../habitat/creatures";
 import { getHabSave } from "../habitat/habSave";
 import { buildWorldScenery, isWorldBuilt } from "../habitat/world";
@@ -1963,6 +1963,12 @@ uiActions.pet = () => {
         return;
     }
     petCreature();
+};
+uiActions.brush = () => {
+    if (mode !== "habitat") {
+        return;
+    }
+    habBrush();
 };
 uiActions.photo = () => {
     if (mode !== "habitat") {

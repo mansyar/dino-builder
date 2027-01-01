@@ -23,6 +23,20 @@ export const TRIKE_HOME_X = 9.5;
 export const TRIKE_HOME_Z = 3.5;
 export const STEG_HOME_X = -9.0;
 export const STEG_HOME_Z = 9.0;
+/** Dino Home meadow: a cozy nesting glade a short walk to the right of the spawn path. */
+export const HOME_X = 13.0;
+export const HOME_Z = 16.0;
+const HOME_CLEAR = 4.4;
+const NEST_RING = 2.05;
+
+/** Fixed nest spot around the Dino Home meadow (one per shelf slot) with the nest turned toward the middle. */
+export function nestSpot(index: number): { x: number; z: number; ry: number } {
+    const entranceAng = Math.atan2(SPAWN_Z - HOME_Z, SPAWN_X - HOME_X);
+    const a = entranceAng + Math.PI + (index - 4) * 0.6545;
+    const x = HOME_X + Math.cos(a) * NEST_RING;
+    const z = HOME_Z + Math.sin(a) * NEST_RING;
+    return { x: x, z: z, ry: yawToFace(HOME_X - x, HOME_Z - z) };
+}
 
 function clamp01(t: number): number {
     return t < 0 ? 0 : t > 1 ? 1 : t;
@@ -187,6 +201,14 @@ const PROPS: PropSpot[] = [];
 const colliders: { x: number; z: number; r: number }[] = [];
 
 function addProp(kind: string, x: number, z: number, s: number, ry: number, y: number, collide: number): void {
+    // Keep the Dino Home glade clear of wild trees, flowers and rocks (clouds and the dock are exempt).
+    if (kind !== "Cloud" && kind !== "Dock") {
+        const hx = x - HOME_X;
+        const hz = z - HOME_Z;
+        if (hx * hx + hz * hz < HOME_CLEAR * HOME_CLEAR) {
+            return;
+        }
+    }
     PROPS.push({ kind: kind, x: x, z: z, s: s, ry: ry, y: y, collide: collide });
     if (collide > 0) {
         colliders.push({ x: x, z: z, r: collide * s });

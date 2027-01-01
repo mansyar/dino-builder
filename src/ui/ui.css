@@ -820,3 +820,115 @@
     background: linear-gradient(90deg, #52d68a 0%, #3cb8dc 100%);
     transition: width 0.14s ease-out;
 }
+
+/* ---------- Dino Home & friends: friend hearts chip, Brush button, control-type aware hints ---------- */
+.hab-friend {
+    position: absolute;
+    left: var(--edge-inset);
+    top: 6.6rem;
+    display: none;
+    align-items: center;
+    padding: 0.3rem 0.7rem;
+    border-radius: 99rem;
+    border: 0.24rem solid #ffffff;
+    background: linear-gradient(180deg, #ffffff 0%, #ffeef5 100%);
+    box-shadow: 0 0.28rem 0 #e0b3c9, 0 0.55rem 1.1rem rgba(36, 74, 112, 0.22);
+    z-index: 2;
+}
+.m-habitat.can-pet .hab-friend { display: flex; }
+.hab-friend-hearts { display: flex; align-items: center; gap: 0.18rem; }
+.friend-heart { display: flex; width: 1.55rem; height: 1.55rem; opacity: 0.55; }
+.friend-heart.on { opacity: 1; animation: friendPop 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
+@keyframes friendPop { from { transform: scale(0.4); } to { transform: scale(1); } }
+
+.hab-pet { left: calc(50% - 5.6rem); }
+.btn-brush {
+    position: absolute;
+    left: calc(50% + 5.6rem);
+    bottom: 1.7rem;
+    transform: translateX(-50%);
+    display: none;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 1.9rem;
+    padding: 0.8rem 1.7rem 0.8rem 1.25rem;
+    z-index: 2;
+    background: linear-gradient(180deg, #7fe6fa 0%, #45c3e8 55%, #2ea6cf 100%);
+    box-shadow: 0 0.5rem 0 #1c7a9c, 0 0.95rem 1.8rem rgba(12, 80, 110, 0.32);
+}
+.hab-brush:hover { transform: translateX(-50%) translateY(-0.14rem) scale(1.035); }
+.hab-brush:active { transform: translateX(-50%) translateY(0.3rem) scale(0.96); }
+.hab-brush .inline-icon { width: 2.15rem; height: 2.15rem; }
+.m-habitat.can-pet .hab-brush { display: flex; }
+
+.hab-hints {
+    position: absolute;
+    left: 50%;
+    bottom: 1.7rem;
+    transform: translateX(-50%);
+    display: none;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.35rem 1.0rem;
+    max-width: 78rem;
+    padding: 0.5rem 1.4rem;
+    border-radius: 1.6rem;
+    background: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0.32rem 0 rgba(120, 152, 176, 0.75), 0 0.7rem 1.4rem rgba(24, 56, 86, 0.24);
+    z-index: 2;
+    pointer-events: none;
+}
+.m-habitat.im-pad .hab-hints, .m-habitat.im-kb .hab-hints { display: flex; }
+.hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 1.12rem;
+    font-weight: 800;
+    color: #2c5d8f;
+    white-space: nowrap;
+    line-height: 1;
+}
+.hint-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.95rem;
+    height: 1.95rem;
+    padding: 0 0.45rem;
+    box-sizing: border-box;
+    border-radius: 0.55rem;
+    background: linear-gradient(180deg, #3d76ad 0%, #2c5d8f 100%);
+    color: #ffffff;
+    font-size: 0.98rem;
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    box-shadow: 0 0.17rem 0 #1a3d63;
+}
+
+/* Gamepad or keyboard/mouse in use: only that device's hints are on screen - no touch stick, hold
+   buttons or action buttons (every action has its own gamepad button or keyboard key). */
+.hud.m-habitat.im-pad .hab-pad,
+.hud.m-habitat.im-pad .hab-pet,
+.hud.m-habitat.im-pad .hab-brush,
+.hud.m-habitat.im-pad .hab-play,
+.hud.m-habitat.im-pad .hab-feed,
+.hud.m-habitat.im-pad .hab-camera,
+.hud.m-habitat.im-pad .hab-home-btn,
+.hud.m-habitat.im-kb .hab-pad,
+.hud.m-habitat.im-kb .hab-pet,
+.hud.m-habitat.im-kb .hab-brush,
+.hud.m-habitat.im-kb .hab-play,
+.hud.m-habitat.im-kb .hab-feed,
+.hud.m-habitat.im-kb .hab-camera,
+.hud.m-habitat.im-kb .hab-home-btn { display: none !important; }
+
+/* ---------- Dino Book: friendship hearts row + 8 badges ---------- */
+.album-friend-row { display: flex; align-items: center; gap: 0.45rem; }
+.album-friend-icon { width: 1.9rem; height: 1.9rem; flex: none; }
+.album-friend-hearts { display: flex; align-items: center; gap: 0.22rem; }
+.album-friend-hearts .ah { display: flex; width: 1.75rem; height: 1.75rem; opacity: 0.55; }
+.album-friend-hearts .ah.on { opacity: 1; }
+.album-info { gap: 0.36rem; }
+.album-badge { width: 5.9rem; }

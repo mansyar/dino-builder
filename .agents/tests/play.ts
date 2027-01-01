@@ -6,6 +6,7 @@ import { habDebug, habLookAt, habSetPlayer, resetHabitatSave } from "../../src/h
 import { getHabSave } from "../../src/habitat/habSave";
 import { foodPos, playDebug, starPos } from "../../src/habitat/play";
 import { TREX_HOME_X, TREX_HOME_Z } from "../../src/habitat/ground";
+import { debugSetInputMode } from "../../src/game/inputMode";
 
 async function visible(page: Page, sel: string): Promise<boolean> {
     const box = await page.locator(sel).boundingBox();
@@ -59,6 +60,8 @@ export default async function render(page: Page): Promise<void> {
     expect(await visible(page, ".hab-play")).toBe(false);
     expect(await visible(page, ".hab-feed")).toBe(false);
     expect(playDebug(false).ball).toBe("none");
+    debugSetInputMode("touch");
+    await page.step(4);
 
     // ---- Fetch: meet a friend, the ball appears in hand and Throw! shows up.
     await walkToTrex(page);
@@ -94,6 +97,11 @@ export default async function render(page: Page): Promise<void> {
     expect(fetched).toBe(true);
     expect(getHabSave().fetch).toBe(1);
     expect(playDebug(false).ball).toBe("held");
+
+    // Back to touch mode for the on-screen Feed button checks below (the gamepad throw above
+    // switched the HUD to gamepad hints).
+    debugSetInputMode("touch");
+    await page.step(4);
 
     // ---- Star Hunt: a land star and an underwater star.
     const s0 = starPos(0);
@@ -138,7 +146,9 @@ export default async function render(page: Page): Promise<void> {
     }
     expect(getHabSave().stars.length).toBe(2);
 
-    // ---- Snack Time: pick berries, then feed the friend.
+    // ---- Snack Time: pick berries, then feed the friend (touch controls again after the C key dive).
+    debugSetInputMode("touch");
+    await page.step(4);
     habSetPlayer(2, 18, 1.22);
     await page.step(30);
     const f0 = foodPos(0);

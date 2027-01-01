@@ -17,6 +17,9 @@ export const playEvents = {
         void seconds;
         setHabToast(text);
     },
+    fetched: (id: DinoId): void => {
+        void id;
+    },
 };
 
 export type PlayCtx = { x: number; z: number; yaw: number; pitch: number; camY: number; inWater: boolean };
@@ -307,6 +310,9 @@ function updateChase(dt: number): void {
     if (activeId === undefined) {
         // The friend brought the ball back!
         const nm = fetchId === undefined ? "Your friend" : dinoName(fetchId);
+        if (fetchId !== undefined) {
+            playEvents.fetched(fetchId);
+        }
         addFetch();
         burstAt.set(ballPos.x, ballPos.y + 0.35, ballPos.z);
         sparkleBurst(burstAt, 10);

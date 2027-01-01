@@ -5,6 +5,9 @@ import { DINOS } from "../game/config";
 import type { DinoId } from "../game/config";
 
 export type PhotoEntry = { dino: DinoId; place: string };
+/** Care points per dino: 0..MAX_FRIEND_POINTS hearts (pet, feed, fetch and brush each add one). */
+export type Friends = Record<DinoId, number>;
+export const MAX_FRIEND_POINTS = 3;
 export type HabSave = {
     found: DinoId[];
     pets: DinoId[];
@@ -13,7 +16,26 @@ export type HabSave = {
     stars: number[];
     snacks: number;
     fetch: number;
+    friends: Friends;
 };
+
+function emptyFriends(): Friends {
+    return { trike: 0, trex: 0, brachio: 0, steg: 0, ptero: 0, sarc: 0, mega: 0, anky: 0, para: 0 };
+}
+
+function copyFriends(src: Friends): Friends {
+    return {
+        trike: src.trike,
+        trex: src.trex,
+        brachio: src.brachio,
+        steg: src.steg,
+        ptero: src.ptero,
+        sarc: src.sarc,
+        mega: src.mega,
+        anky: src.anky,
+        para: src.para,
+    };
+}
 
 const SAVE_KEY = "habitat";
 const MAX_PHOTOS = 48;
@@ -37,7 +59,7 @@ function hasId(list: DinoId[], id: DinoId): boolean {
 }
 
 function emptySave(): HabSave {
-    return { found: [], pets: [], photos: [], dived: false, stars: [], snacks: 0, fetch: 0 };
+    return { found: [], pets: [], photos: [], dived: false, stars: [], snacks: 0, fetch: 0, friends: emptyFriends() };
 }
 
 function hasNum(list: number[], v: number): boolean {
@@ -88,6 +110,16 @@ function loadSave(): HabSave {
         if (typeof saved.fetch === "number" && saved.fetch > 0) {
             out.fetch = Math.floor(saved.fetch);
         }
+        // Friendship hearts were added later; older saves simply start with zero hearts.
+        if (saved.friends !== undefined && saved.friends !== null) {
+            const ids: DinoId[] = ["trike", "trex", "brachio", "steg", "ptero", "sarc", "mega", "anky", "para"];
+            for (const id of ids) {
+                const p = saved.friends[id];
+                if (typeof p === "number" && p > 0) {
+                    out.friends[id] = Math.min(MAX_FRIEND_POINTS, Math.floor(p));
+                }
+            }
+        }
     } catch (e) {
         if (e instanceof Error) {
             // Unreadable save: start fresh, the game still works for this session.
@@ -108,6 +140,7 @@ export function saveHabData(): void {
             stars: state.stars.slice(),
             snacks: state.snacks,
             fetch: state.fetch,
+            friends: copyFriends(state.friends),
         });
     } catch (e) {
         if (e instanceof Error) {
@@ -176,6 +209,22 @@ export function addSnack(): void {
 export function addFetch(): void {
     state.fetch += 1;
     saveHabData();
+}
+
+/** Hearts earned with a dino so far (0..MAX_FRIEND_POINTS). */
+export function friendPoints(id: DinoId): number {
+    return state.friends[id];
+}
+
+/** Adds one care point (pet / feed / fetch / brush) and returns the new total. */
+export function addFriendPoint(id: DinoId): number {
+    const before = state.friends[id];
+    const next = before >= MAX_FRIEND_POINTS ? MAX_FRIEND_POINTS : before + 1;
+    if (next !== before) {
+        state.friends[id] = next;
+        saveHabData();
+    }
+    return next;
 }
 
 /** Clears the saved habitat data (tests and the parent reset option). */

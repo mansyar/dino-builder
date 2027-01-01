@@ -17,10 +17,13 @@ export class PointerState {
     down: boolean = false;
     justDown: boolean = false;
     justUp: boolean = false;
+    /** True when the press that set justDown came from a finger (touch) rather than the mouse. */
+    justDownTouch: boolean = false;
 
     update(): void {
         this.justDown = false;
         this.justUp = false;
+        this.justDownTouch = false;
 
         const touches: TouchLike[] = [];
         input.pointer.drainEvents((e: TouchLike) => {
@@ -34,6 +37,7 @@ export class PointerState {
                     this.y = e.clientY;
                     this.down = true;
                     this.justDown = true;
+                    this.justDownTouch = true;
                 }
             } else if (e.kind === "move") {
                 if (this.id === 100 + e.pointerId) {

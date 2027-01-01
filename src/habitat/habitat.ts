@@ -3,20 +3,26 @@ import { input, renderer, scene } from "clay";
 import { Color, Fog, PerspectiveCamera, Vector3 } from "three";
 import { habAmbience, habSfx, habUiSfx } from "./habAudio";
 import {
+    MAX_FRIEND_POINTS,
     addFound,
+    addFriendPoint,
     addPetFriend,
     addPhoto,
+    friendPoints,
     getHabSave,
     markDived,
     resetHabData,
 } from "./habSave";
 import {
     anyPetAvailable,
+    brushCreature,
     clearCreatures,
+    creatureBrushHandler,
     creatureEvents,
     creatureFeedHandler,
     creaturePetHandler,
     debugCreatures,
+    nearestPetId,
     petCreature,
     spawnCreatures,
     updateCreatures,
@@ -49,11 +55,14 @@ import {
     applyHabitatLook,
     habRoot,
     habSky,
+    homeNestCount,
     setWaterUnderwater,
     setWorldParticles,
     spawnRipple,
+    updateDinoHomeNests,
     updateWorld,
 } from "./world";
+import { pollInputMode } from "../game/inputMode";
 import { DINOS } from "../game/config";
 import type { DinoId } from "../game/config";
 import { camera as roomCamera, setPlayroomVisible } from "../game/stage";
@@ -88,6 +97,9 @@ const PAD_PITCH_MAX = 0.55;
 const habCam = new PerspectiveCamera(FOV, window.innerWidth / window.innerHeight, 0.1, lowTier() ? 155 : 260);
 habCam.rotation.order = "YXZ";
 
+let prevPadLT = 0;
+/** Last dino the player was close enough to care for: keeps its heart row in the HUD during the happy hop. */
+let friendFocus: DinoId | "" = "";
 const skyFog = new Fog(0xd0e9f7, lowTier() ? 62 : 92, lowTier() ? 148 : 250);
 const waterFog = new Fog(0x1680a0, 2.5, 36);
 let lastUnderwater = false;
@@ -225,6 +237,7 @@ export function enterHabitat(built: DinoId[]): boolean {
     setPlayroomVisible(false);
     habRoot.visible = true;
     setWorldParticles(true);
+    updateDinoHomeNests(builtNow);
     spawnCreatures(builtNow, getHabSave().found);
     inWaterNowHud = false;
     playEnter();
@@ -243,6 +256,7 @@ export function enterHabitat(built: DinoId[]): boolean {
     resetHabHold();
     toastT = 0;
     prevJump = true;
+    friendFocus = "";
     active = true;
     clock = 0;
     habAmbience(false, true);
@@ -281,6 +295,11 @@ export function exitHabitat(): void {
 // ---- frame update ------------------------------------------------------------------------
 function indexHud(): void {
     const ph = playHud(inWaterNowHud);
+    const nearId = nearestPetId();
+    if (nearId !== undefined) {
+        friendFocus = nearId;
+    }
+    const friendPts = friendFocus !== "" ? friendPoints(friendFocus) : 0;
     setHabHud({
         swim: swimming,
         under: underwater,
@@ -292,7 +311,18 @@ function indexHud(): void {
         starsTotal: STAR_TOTAL,
         found: getHabSave().found.length,
         total: builtNow.length,
+        friend: friendPts,
     });
+}
+
+/** Brush action shared by the HUD Brush button, the B key and the gamepad left trigger. */
+export function habBrush(): void {
+    if (!active) {
+        return;
+    }
+    if (anyPetAvailable()) {
+        brushCreature();
+    }
 }
 
 /** Play-pack actions shared by the HUD buttons, the gamepad bumpers and tests. */
@@ -332,6 +362,7 @@ export function habUpdate(dt: number): void {
         return;
     }
     clock += dt;
+    pollInputMode();
 
     // --- gamepad (safe when no controller is plugged in) ---
     let padFwd = 0;
@@ -343,6 +374,7 @@ export function habUpdate(dt: number): void {
     let padRun = false;
     let padGoHome = false;
     let padPetNow = false;
+    let padBrushNow = false;
     let padPhotoNow = false;
     let padPlayNow = false;
     let padFeedNow = false;
@@ -365,6 +397,10 @@ export function habUpdate(dt: number): void {
         const b13 = pad.buttons[13];
         const b14 = pad.buttons[14];
         const b15 = pad.buttons[15];
+        const b6 = pad.buttons[6];
+        const ltNow = b6 !== undefined ? b6.value : 0;
+        padBrushNow = ltNow > 0.35 && prevPadLT <= 0.35;
+        prevPadLT = ltNow;
         padA = b0 !== undefined && b0.pressed;
         padB = b1 !== undefined && b1.pressed;
         padPetNow = b2 !== undefined && b2.justPressed;
@@ -384,6 +420,29 @@ export function habUpdate(dt: number): void {
     }
     if (padPetNow && anyPetAvailable()) {
         petCreature();
+    }
+    if (padBrushNow && anyPetAvailable()) {
+        brushCreature();
+    }
+    // --- keyboard shortcuts (mouse users can also click the on-screen action buttons) ---
+    if (input.keyboard.justPressed("Escape")) {
+        uiActions.habHome();
+        return;
+    }
+    if (input.keyboard.justPressed("KeyE") && anyPetAvailable()) {
+        petCreature();
+    }
+    if (input.keyboard.justPressed("KeyB") && anyPetAvailable()) {
+        brushCreature();
+    }
+    if (input.keyboard.justPressed("KeyF")) {
+        habFeed();
+    }
+    if (input.keyboard.justPressed("KeyR")) {
+        habThrow();
+    }
+    if (input.keyboard.justPressed("KeyP")) {
+        capturePhoto();
     }
     if (padPhotoNow) {
         capturePhoto();
@@ -607,17 +666,53 @@ creatureEvents.found = (id: DinoId, name: string): void => {
     toastT = 2.8;
 };
 
+function dinoDisplayName(id: DinoId): string {
+    for (const def of DINOS) {
+        if (def.id === id) {
+            return def.name;
+        }
+    }
+    return id;
+}
+
+/** Every care action (pet, feed, fetch, brush) fills one friendship heart; full hearts celebrate. */
+function awardCare(id: DinoId, kind: string): void {
+    const before = friendPoints(id);
+    const now = addFriendPoint(id);
+    if (now <= before) {
+        return;
+    }
+    petPulse = 0.4;
+    if (kind === "brush") {
+        habSfx("bubble", 0.4, 1.35, px, camY, pz);
+    }
+    padRumble(0.22, 0.12, 0.18);
+    if (now >= MAX_FRIEND_POINTS && before < MAX_FRIEND_POINTS) {
+        setHabToast(dinoDisplayName(id) + " is your best friend!");
+        toastT = 2.8;
+        habUiSfx("discover", 0.66);
+        padRumble(0.45, 0.25, 0.3);
+    }
+}
+
 creaturePetHandler.pet = (id: DinoId): void => {
     addPetFriend(id);
     habUiSfx("chime", 0.6);
-    petPulse = 0.4;
-    padRumble(0.3, 0.18, 0.3);
+    awardCare(id, "pet");
+};
+
+creatureBrushHandler.brush = (id: DinoId): void => {
+    awardCare(id, "brush");
 };
 
 creatureFeedHandler.feed = (id: DinoId): void => {
-    void id;
     habSfx("hop", 0.5, 0.82, px, camY, pz);
     padRumble(0.28, 0.15, 0.25);
+    awardCare(id, "feed");
+};
+
+playEvents.fetched = (id: DinoId): void => {
+    awardCare(id, "fetch");
 };
 
 playEvents.toast = (text: string, seconds: number): void => {
@@ -700,9 +795,30 @@ export type HabDebug = {
     built: DinoId[];
     photos: number;
     pets: DinoId[];
+    /** Friendship hearts (0..3) per dino. */
+    friends: Record<DinoId, number>;
+    /** Nearest dino whose care buttons are available right now ("" when none). */
+    near: DinoId | "";
+    /** Nest beds currently placed in the Dino Home meadow (one per built dino). */
+    nests: number;
     creatures: CreatureDebug[];
     play: PlayDebug;
 };
+
+function friendsCopy(): Record<DinoId, number> {
+    const f = getHabSave().friends;
+    return {
+        trike: f.trike,
+        trex: f.trex,
+        brachio: f.brachio,
+        steg: f.steg,
+        ptero: f.ptero,
+        sarc: f.sarc,
+        mega: f.mega,
+        anky: f.anky,
+        para: f.para,
+    };
+}
 
 export function habDebug(): HabDebug {
     const save = getHabSave();
@@ -723,6 +839,9 @@ export function habDebug(): HabDebug {
         built: builtNow.slice(),
         photos: save.photos.length,
         pets: save.pets.slice(),
+        friends: friendsCopy(),
+        near: nearestPetId() ?? "",
+        nests: homeNestCount(),
         creatures: debugCreatures(px, pz),
         play: playDebug(inWaterNowHud),
     };

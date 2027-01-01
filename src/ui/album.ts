@@ -3,6 +3,7 @@
 // sticker row.
 import { DINOS } from "../game/config";
 import type { DinoId } from "../game/config";
+import { MAX_FRIEND_POINTS } from "../habitat/habSave";
 import type { HabSave } from "../habitat/habSave";
 import { DINO_ART } from "./dinoArt";
 
@@ -36,6 +37,7 @@ const B_HEART = `<svg viewBox="0 0 64 64" width="100%" height="100%"><circle cx=
 const B_CAM = `<svg viewBox="0 0 64 64" width="100%" height="100%"><circle cx="32" cy="32" r="28" fill="#c9ecf7" stroke="#2a8db0" stroke-width="4"/><rect x="14" y="22" width="36" height="25" rx="6" fill="#ffffff" stroke="#2c5d8f" stroke-width="3.5"/><circle cx="32" cy="34" r="8" fill="#41b6d9" stroke="#2c5d8f" stroke-width="3.5"/><circle cx="43" cy="27" r="2.2" fill="#ffe566"/></svg>`;
 const B_WAVE = `<svg viewBox="0 0 64 64" width="100%" height="100%"><circle cx="32" cy="32" r="28" fill="#5fd0e6" stroke="#1c6b96" stroke-width="4"/><path d="M8 30c6-6 12-6 18 0s12 6 18 0 8-4 12-2" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/><path d="M8 42c6-6 12-6 18 0s12 6 18 0 8-4 12-2" fill="none" stroke="#d4f6ff" stroke-width="5" stroke-linecap="round"/></svg>`;
 const B_SKY = `<svg viewBox="0 0 64 64" width="100%" height="100%"><circle cx="32" cy="32" r="28" fill="#d9f0fb" stroke="#2c5d8f" stroke-width="4"/><path d="M10 38C20 22 30 16 32 16s10 6 22 22C42 32 36 30 32 30s-8 2-22 8z" fill="#3cb8dc" stroke="#2c5d8f" stroke-width="3" stroke-linejoin="round"/><circle cx="32" cy="22" r="3" fill="#eb524b"/></svg>`;
+const B_BESTIES = `<svg viewBox="0 0 64 64" width="100%" height="100%"><circle cx="32" cy="32" r="28" fill="#ffd6e4" stroke="#b53c6b" stroke-width="4"/><path d="M23 48C9 39 8 27 15 22c4-3 8-1 9 3 1-4 5-6 9-3 7 5 6 17-10 26z" fill="#ff6fa8" stroke="#b53c6b" stroke-width="3"/><path d="M41 34c0-5 3-8 7-8s7 3 7 8c0 6-7 11-14 15-2-1-4-3-6-4" fill="#ffe566" stroke="#b8860b" stroke-width="3" stroke-linejoin="round"/></svg>`;
 const B_MEDAL = `<svg viewBox="0 0 64 64" width="100%" height="100%"><circle cx="32" cy="32" r="28" fill="#ffe9a8" stroke="#b8860b" stroke-width="4"/><polygon points="32,10 38,25 54,26 42,36 46,52 32,43 18,52 22,36 10,26 26,25" fill="#ffc436" stroke="#b8860b" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="33" r="5" fill="#fff7c2"/></svg>`;
 
 type BadgeDef = { key: string; label: string; icon: string };
@@ -46,6 +48,7 @@ const BADGES: BadgeDef[] = [
     { key: "photo", label: "Photo", icon: B_CAM },
     { key: "diver", label: "Diver", icon: B_WAVE },
     { key: "sky", label: "Sky", icon: B_SKY },
+    { key: "besties", label: "Best Friends", icon: B_BESTIES },
     { key: "all", label: "All " + DINOS.length, icon: B_MEDAL },
 ];
 
@@ -62,6 +65,17 @@ function computeBadges(built: boolean[], save: HabSave): boolean[] {
             sky = true;
         }
     }
+    // Best Friends: every built dino has all of its friendship hearts.
+    let besties = builtCount >= 1;
+    for (let i = 0; i < DINOS.length; i++) {
+        const def = DINOS[i];
+        if (def === undefined || built[i] !== true) {
+            continue;
+        }
+        if (save.friends[def.id] < MAX_FRIEND_POINTS) {
+            besties = false;
+        }
+    }
     return [
         builtCount >= 1,
         save.found.length >= 1,
@@ -69,6 +83,7 @@ function computeBadges(built: boolean[], save: HabSave): boolean[] {
         save.photos.length >= 1,
         save.dived,
         sky,
+        besties,
         builtCount >= DINOS.length,
     ];
 }
@@ -102,6 +117,7 @@ let countEl: HTMLElement | undefined = undefined;
 let dotsEl: HTMLElement | undefined = undefined;
 let dots: HTMLElement[] = [];
 let badgeEls: HTMLElement[] = [];
+let friendHearts: HTMLElement | undefined = undefined;
 
 /** Creates the Dino Book DOM once inside the HUD. */
 export function buildAlbum(hud: HTMLElement): void {
@@ -146,6 +162,10 @@ export function buildAlbum(hud: HTMLElement): void {
     const homeIcon = make("span", "album-home-icon", homeRow);
     homeIcon.innerHTML = ICON_HOME_MARK;
     homeText = make("span", "album-home-text", homeRow);
+    const friendRow = make("div", "album-friend-row", info);
+    const friendIcon = make("span", "album-friend-icon", friendRow);
+    friendIcon.innerHTML = ICON_HEART;
+    friendHearts = make("span", "album-friend-hearts", friendRow);
     const stats = make("div", "album-stats", info);
     chipFound = make("div", "album-chip", stats);
     chipFound.innerHTML = ICON_HEART;
@@ -234,6 +254,15 @@ export function renderAlbum(data: AlbumData): void {
     starText.textContent = built ? "Sticker earned!" : "Build me!";
 
     homeText.textContent = built ? "Lives in " + def.homeName : "Waiting for you in the habitat";
+
+    if (friendHearts !== undefined) {
+        const pts = built ? save.friends[def.id] : 0;
+        let heartsHtml = "";
+        for (let i = 0; i < MAX_FRIEND_POINTS; i++) {
+            heartsHtml += i < pts ? `<span class="ah on">${ICON_HEART}</span>` : `<span class="ah">${ICON_HEART_OFF}</span>`;
+        }
+        friendHearts.innerHTML = heartsHtml;
+    }
 
     const found = hasId(save.found, def.id);
     const friend = hasId(save.pets, def.id);

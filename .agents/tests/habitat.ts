@@ -4,6 +4,7 @@ import "../../main";
 import { debugBootReady, debugSetBuilt, debugState, resetProgress } from "../../src/game/game";
 import { habDebug, habLookAt, habSetPlayer, resetHabitatSave } from "../../src/habitat/habitat";
 import { colliders, SPAWN_X, SPAWN_Z, TREX_HOME_X, TREX_HOME_Z, WATER_Y } from "../../src/habitat/ground";
+import { debugSetInputMode } from "../../src/game/inputMode";
 
 const ALL: ("trike" | "trex" | "brachio" | "steg" | "ptero" | "sarc" | "mega" | "anky" | "para")[] = ["trex", "trike", "steg", "brachio", "ptero", "sarc", "mega", "anky", "para"];
 
@@ -66,7 +67,9 @@ export default async function render(page: Page): Promise<void> {
     await expect(page.locator(".hab-found-text")).toHaveText("0 / 1");
     await page.screenshot({ path: "spawn.png" });
 
-    // ---------- on-screen WALK hold moves the player ----------
+    // ---------- on-screen WALK hold moves the player (touch control type active) ----------
+    debugSetInputMode("touch");
+    await page.step(4);
     const walk = await centerOf(page, ".hab-walk");
     await holdAt(page, walk.x, walk.y, 45);
     h = habDebug();
@@ -84,6 +87,8 @@ export default async function render(page: Page): Promise<void> {
     expect(Math.abs(habDebug().yaw - yawA)).toBeGreaterThan(0.35);
 
     // ---------- keyboard: walk, turn, jump ----------
+    debugSetInputMode("keyboard");
+    await page.step(4);
     const k0 = habDebug();
     await page.keyboard.down("KeyW");
     await page.step(40);
@@ -145,6 +150,8 @@ export default async function render(page: Page): Promise<void> {
     expect(minDist).toBeLessThan(7.0);
     await page.screenshot({ path: "trex_follow.png" });
 
+    debugSetInputMode("touch");
+    await page.step(4);
     await holdAt(page, (await centerOf(page, ".hab-pet")).x, (await centerOf(page, ".hab-pet")).y, 3);
     expect(habDebug().creatures[0].state).toBe("happy");
     await page.screenshot({ path: "trex_happy.png" });
@@ -195,6 +202,8 @@ export default async function render(page: Page): Promise<void> {
     // ---------- water: swim, dive with the on-screen button, rise, walk ----------
     habSetPlayer(-14, -13, 2.1);
     await page.step(16);
+    debugSetInputMode("touch");
+    await page.step(4);
     h = habDebug();
     expect(h.swimming).toBeTruthy();
     expect(h.underwater).toBeFalsy();
@@ -259,6 +268,8 @@ export default async function render(page: Page): Promise<void> {
     expect(dist2d(h.x, h.z, tree.x, tree.z)).toBeGreaterThan(tree.r + 0.25);
     await page.screenshot({ path: "after_walk.png" });
 
+    debugSetInputMode("touch");
+    await page.step(4);
     await page.locator(".hab-home-btn").click({ steps: 3 });
     await page.step(30);
     expect(debugState().mode).toBe("pick");

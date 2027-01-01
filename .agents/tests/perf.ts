@@ -3,6 +3,7 @@ import { renderer } from "clay";
 import "../../main";
 import { debugBootReady, debugSetBuilt, debugState, resetProgress } from "../../src/game/game";
 import { qualityTier, stepQualityDown } from "../../src/game/perf";
+import { debugSetInputMode } from "../../src/game/inputMode";
 
 // Quality tiers: desktop starts on 2 (MSAA, shadows, bloom, clearcoat), stepped down to 0
 // (phone profile: no MSAA/shadows/bloom) and the game must keep working on the low tier.
@@ -55,6 +56,8 @@ export default async function run(page: Page): Promise<void> {
     expect(renderer.shadowMap.enabled).toBeFalsy();
     await page.screenshot({ path: "low_habitat.png" });
 
+    debugSetInputMode("touch");
+    await page.step(4);
     await page.locator(".hab-home-btn").click({ steps: 4 });
     await page.step(40);
     expect(debugState().mode).toBe("pick");

@@ -47,10 +47,13 @@ import {
     LAKE_RZ,
     LAKE_X,
     LAKE_Z,
+    HOME_X,
+    HOME_Z,
     PROPS,
     SPAWN_X,
     SPAWN_Z,
     WATER_Y,
+    nestSpot,
     WORLD_R,
     colliders,
     groundH,
@@ -58,6 +61,8 @@ import {
 } from "./ground";
 import { setAudioPaused } from "../boot-audio";
 import { loadNatureAsync } from "../game/models";
+import { DINOS } from "../game/config";
+import type { DinoId } from "../game/config";
 import { lowTier, onTierChange, qualityTier } from "../game/perf";
 import terrainVert from "./terrain.vert.glsl";
 import terrainFrag from "./terrain.frag.glsl";
@@ -499,13 +504,13 @@ async function buildPropsAsync(protoRoot: Object3D, onProgress?: ProgressFn): Pr
 }
 
 // ---- 3D wooden welcome sign ("DINO PARK") built with Clay 0.6 TextGeometry + Fredoka font ----------
-function buildParkSign(font: Font): Group {
+function buildParkSign(font: Font, title: string, boardColor: number = 0x2f6aa3): Group {
     const g = new Group();
     g.name = "ParkSign";
     const shadow = qualityTier() > 0;
     const wood = new MeshStandardMaterial({ color: 0x9a653c, roughness: 0.82 });
     const woodDark = new MeshStandardMaterial({ color: 0x7a4b2a, roughness: 0.85 });
-    const boardMat = new MeshStandardMaterial({ color: 0x2f6aa3, roughness: 0.55 });
+    const boardMat = new MeshStandardMaterial({ color: boardColor, roughness: 0.55 });
     const faceMat = new MeshStandardMaterial({ color: 0xfbe9ad, roughness: 0.38 });
     const sideMat = new MeshStandardMaterial({ color: 0xe0a23c, roughness: 0.5 });
     for (const side of [-1, 1]) {
@@ -530,7 +535,7 @@ function buildParkSign(font: Font): Group {
         trim.position.set(0, 1.46 + dy, 0.052);
         g.add(trim);
     }
-    const geo = new TextGeometry("DINO PARK", {
+    const geo = new TextGeometry(title, {
         font,
         size: 0.4,
         depth: 0.05,
@@ -545,6 +550,105 @@ function buildParkSign(font: Font): Group {
     text.position.set(0, 1.47, 0.07);
     g.add(text);
     return g;
+}
+
+// ---- Dino Home meadow: one nest per built dino (cushion tinted like the species) + snack bowl --------
+const NEST_COLOR: Record<DinoId, number> = {
+    trike: 0x3cb8dc,
+    trex: 0xeb524b,
+    brachio: 0x62cbe8,
+    steg: 0x9fd15a,
+    ptero: 0xffd645,
+    sarc: 0x2a8db0,
+    mega: 0x3b7cb8,
+    anky: 0xf5973d,
+    para: 0xf46d8f,
+};
+const homeRoot = new Group();
+homeRoot.name = "DinoHome";
+habRoot.add(homeRoot);
+let homeNests: Group | undefined = undefined;
+const nestIds: DinoId[] = [];
+let homeDecorBuilt = false;
+let natureProtoRoot: Object3D | undefined = undefined;
+
+/** Updates the nest ring for the dinos built so far (called each time the valley opens). */
+export function updateDinoHomeNests(built: readonly DinoId[]): void {
+    // The nine nests (one per species, each with its own tinted cushion material) are created once;
+    // later visits only toggle visibility so entering / leaving never creates or frees GPU resources.
+    if (homeNests === undefined) {
+        const protoRoot = natureProtoRoot;
+        if (protoRoot === undefined) {
+            return;
+        }
+        const nestProto = protoRoot.getObjectByName("Nest");
+        if (nestProto === undefined) {
+            return;
+        }
+        const allowShadows = qualityTier() > 0;
+        const grp = new Group();
+        grp.name = "HomeNests";
+        for (let i = 0; i < DINOS.length; i++) {
+            const def = DINOS[i];
+            if (def === undefined) {
+                continue;
+            }
+            const spot = nestSpot(i);
+            const nest = nestProto.clone(true);
+            nest.position.set(spot.x, groundH(spot.x, spot.z) - 0.02, spot.z);
+            nest.rotation.set(0, spot.ry, 0);
+            nest.scale.set(0.92, 0.92, 0.92);
+            const tint = NEST_COLOR[def.id];
+            nest.traverse((o: Object3D) => {
+                if (o instanceof Mesh) {
+                    o.castShadow = allowShadows;
+                    o.receiveShadow = allowShadows;
+                    if (o.name === "NestCushion") {
+                        const m = o.material;
+                        if (m instanceof MeshStandardMaterial) {
+                            const c = m.clone();
+                            c.color.set(tint);
+                            o.material = c;
+                        }
+                    }
+                }
+            });
+            grp.add(nest);
+            nestIds.push(def.id);
+        }
+        homeRoot.add(grp);
+        homeNests = grp;
+    }
+    const g = homeNests;
+    for (let i = 0; i < nestIds.length; i++) {
+        const nest = g.children[i];
+        if (nest === undefined) {
+            continue;
+        }
+        let has = false;
+        for (const id of built) {
+            if (id === nestIds[i]) {
+                has = true;
+                break;
+            }
+        }
+        nest.visible = has;
+    }
+}
+
+/** Debug/tests: how many Dino Home nests are currently shown (one per built dino). */
+export function homeNestCount(): number {
+    const g = homeNests;
+    if (g === undefined) {
+        return 0;
+    }
+    let n = 0;
+    for (const c of g.children) {
+        if (c !== undefined && c.visible) {
+            n += 1;
+        }
+    }
+    return n;
 }
 
 // ---- GPU ambient particles (sunlit meadow pollen + underwater reef bubbles) --------------
@@ -672,6 +776,7 @@ export async function buildWorldScenery(onProgress?: ProgressFn): Promise<void> 
         await task.wait();
         if (onProgress !== undefined) onProgress("Loading forest & lake...", 0.08);
         const natureModel = await loadNatureAsync();
+        natureProtoRoot = natureModel.scene;
         await task.wait();
         const soft = await assets.loadTextureAsync("assets/textures/particle_soft.svg");
         applyParticleTexture(soft);
@@ -694,13 +799,40 @@ export async function buildWorldScenery(onProgress?: ProgressFn): Promise<void> 
         // Carved wooden welcome board beside the path (3D text with the rounded Fredoka font).
         // Desktop tiers only: phones skip the font parse and 3D text generation in the loading slice.
         if (!lowTier()) {
-            const sign = buildParkSign(new Font("assets/fonts/Fredoka.ttf", { wght: 700 }));
+            const sign = buildParkSign(new Font("assets/fonts/Fredoka.ttf", { wght: 700 }), "DINO PARK");
             const signX = 2.75;
             const signZ = 13.1;
             sign.position.set(signX, groundH(signX, signZ) - 0.02, signZ);
             sign.rotation.y = Math.atan2(SPAWN_X - signX, SPAWN_Z - signZ);
             habRoot.add(sign);
             await task.wait();
+        }
+        // Dino Home meadow: snack bowl in the middle; desktop tiers also get a carved DINO HOME board.
+        if (!homeDecorBuilt) {
+            const bowlProto = natureModel.scene.getObjectByName("SnackBowl");
+            if (bowlProto !== undefined) {
+                const allow = qualityTier() > 0;
+                const bowl = bowlProto.clone(true);
+                bowl.position.set(HOME_X, groundH(HOME_X, HOME_Z) - 0.02, HOME_Z);
+                bowl.scale.set(1.05, 1.05, 1.05);
+                bowl.traverse((o: Object3D) => {
+                    if (o instanceof Mesh) {
+                        o.castShadow = allow;
+                        o.receiveShadow = allow;
+                    }
+                });
+                homeRoot.add(bowl);
+            }
+            if (!lowTier()) {
+                const homeSign = buildParkSign(new Font("assets/fonts/Fredoka.ttf", { wght: 700 }), "DINO HOME", 0x2f8f7a);
+                const hx = HOME_X - 3.2;
+                const hz = HOME_Z + 2.4;
+                homeSign.position.set(hx, groundH(hx, hz) - 0.02, hz);
+                homeSign.rotation.y = Math.atan2(SPAWN_X - hx, SPAWN_Z - hz);
+                homeRoot.add(homeSign);
+                await task.wait();
+            }
+            homeDecorBuilt = true;
         }
         if (onProgress !== undefined) onProgress("Waking up Dino Valley...", 0.94);
         worldBuilt = true;
